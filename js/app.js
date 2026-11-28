@@ -1,13 +1,15 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=6';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=6';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=6';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=6';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=6';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=7';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=7';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=7';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=7';
+import { renderSection, sectionRange } from './sections.js?v=7';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=7';
 
 let S = loadLocal() || defaultState();
 normalize(S);
 let sel = null, tab = 'front', sc = null, drills = [], drillSel = 0;
-const zoom = { front: {}, top: {}, drill: {} };
+const zoom = { front: {}, top: {}, drill: {}, sec: {} };
+let secType = 'quer', secPos = null, secKey = '';
 let v3d = null, doorsOpen = false, bedOpen = false;
 
 const $ = q => document.querySelector(q);
@@ -29,7 +31,16 @@ function renderSide() {
   const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
   let h = `<details open><summary>Raum</summary>
     ${num('Raumhöhe', 'room.height')}${num('Luft zur Decke', 'room.ceilingGap')}
-    ${num('Wand links (Flanke)', 'room.left')}${num('Hauptwand', 'room.back')}${num('Wand rechts (Flanke)', 'room.right')}</details>
+    ${num('Hauptwand', 'room.back')}${num('Raumtiefe (Flankenwände)', 'room.depth')}${num('Abstand Schrank–Wand/Tür', 'room.gap')}
+    ${num('Schrankzone links bis (ab Hauptwand)', 'room.left')}${num('Schrankzone rechts bis (ab Hauptwand)', 'room.right')}
+    <div class="info">Links endet die Schrankzone am Türrahmen, abzüglich Sicherheitsabstand.</div></details>
+  <details><summary>Tür, Fenster, Schreibtische</summary>
+    <b class="info">Zimmertür (linke Wand)</b>
+    ${num('Rahmen ab Hauptwand', 'room.door.pos')}${num('Rahmenbreite', 'room.door.width')}${num('Türblatt (Schwenkradius)', 'room.door.leaf')}${num('Höhe', 'room.door.height')}
+    ${selF('Band (Scharnier)', 'room.door.hinge', [['back', 'zur Hauptwand hin'], ['front', 'zur Fensterwand hin']])}
+    ${S.room.windows.map((w, i) => `<b class="info">Fenster ${i + 1} (ab linker Wand)</b>${num('Position', `room.windows.${i}.pos`)}${num('Breite (Leibung)', `room.windows.${i}.width`)}${num('Brüstung', `room.windows.${i}.sill`)}${num('Höhe', `room.windows.${i}.height`)}`).join('')}
+    ${S.room.desks.map((k, i) => `<b class="info">Schreibtisch ${i + 1} (ab linker Wand)</b>${num('Position', `room.desks.${i}.pos`)}${num('Breite', `room.desks.${i}.width`)}${num('Tiefe', `room.desks.${i}.depth`)}`).join('')}
+    <div class="note">Fensterbrüstung/-höhe, Türblatt und Anschlagseite sind angenommen – bitte nachmessen.</div></details>
   <details open><summary>Höhenaufbau</summary>
     ${selF('Konzept', 'concept', [['229', 'PAX 236 (Tür 229) + Zierleiste'], ['195', 'PAX 201 (Tür 195) + Aufsatz']])}
     ${d.topMode === 'box' ? selF('Aufsatzfronten', 'topFront', [['cut', 'PAX-Tür 229 kürzen'], ['mpx', 'Multiplex-Front']]) : ''}
@@ -42,7 +53,8 @@ function renderSide() {
   for (const k of RUN_KEYS) {
     const run = S.runs[k], dm = sc.dims[k];
     h += `<div class="run"><h4>${RUN_NAMES[k]} <button class="mini" data-act="autofill" data-run="${k}" title="Mit PAX-Korpussen auffüllen">Auto</button></h4>
-      ${run.sections.some(x => x.type === 'bed') && S.bed.depthMode === 'min' ? `<div class="f"><label>Tiefe</label><b>${run.depth} (Bett-Minimum)</b></div>` : num('Tiefe (580 / 350 = PAX)', `runs.${k}.depth`, 5, 'list="depths"')}
+      ${k !== 'back' && run.sections.every(x => x.type !== 'bed') ? chk('Tiefe an Türraster Hauptwand anpassen', `runs.${k}.fitGrid`) : ''}
+      ${run.fitGrid && k !== 'back' && run.sections.every(x => x.type !== 'bed') ? `${num('max. Tiefe', `runs.${k}.maxDepth`, 5)}<div class="f"><label>Tiefe</label><b>${run.depth} (Raster ${run.fitInfo ? run.fitInfo.grid : ''})</b></div>` : run.sections.some(x => x.type === 'bed') && S.bed.depthMode === 'min' ? `<div class="f"><label>Tiefe</label><b>${run.depth} (Bett-Minimum)</b></div>` : num('Tiefe (580 / 350 = PAX)', `runs.${k}.depth`, 5, 'list="depths"')}
       ${selF('Ausrichtung', `runs.${k}.align`, [['start', 'links bündig'], ['center', 'mittig'], ['end', 'rechts bündig']])}
       ${chk('Rest mit Passblende schließen', `runs.${k}.autoFiller`)}
       <div class="info">Verfügbar ${r0(dm.len)} · belegt ${r0(dm.total)} · <b class="${dm.free < 0 ? 'warn' : ''}">Rest ${r0(dm.free)} mm</b></div>
@@ -166,7 +178,15 @@ function legend() {
 function renderToolbar() {
   if (tab === 'front') tb.innerHTML = `<button data-act="fmode" data-m="doors" class="${S.view.frontMode === 'doors' ? 'on' : ''}">Mit Türen</button><button data-act="fmode" data-m="inside" class="${S.view.frontMode !== 'doors' ? 'on' : ''}">Innenansicht</button><button data-act="zreset">Zoom zurücksetzen</button><span class="info">Mausrad: Zoom · Ziehen: verschieben · Klick: auswählen</span>`;
   else if (tab === 'top') tb.innerHTML = `<label>Schnitthöhe <input type="number" data-path="view.cutZ" value="${S.view.cutZ}" style="width:90px"> mm</label><button data-act="zreset">Zoom zurücksetzen</button><span class="info">Gestrichelt: Türschwenkbereiche und ausgeklapptes Bett</span>`;
-  else if (tab === '3d') tb.innerHTML = `<button data-act="doors3d" class="${doorsOpen ? 'on' : ''}">Türen ${doorsOpen ? 'schließen' : 'öffnen'}</button><button data-act="bed3d" class="${bedOpen ? 'on' : ''}">Bett ${bedOpen ? 'einklappen' : 'ausklappen'}</button><button data-act="room3d">Raum ein/aus</button><button data-act="hidedoors">Türen ein/aus</button>`;
+  else if (tab === '3d') tb.innerHTML = `<button data-act="doors3d" class="${doorsOpen ? 'on' : ''}">Türen ${doorsOpen ? 'schließen' : 'öffnen'}</button><button data-act="bed3d" class="${bedOpen ? 'on' : ''}">Bett ${bedOpen ? 'einklappen' : 'ausklappen'}</button><button data-act="room3d">Raum ein/aus</button><button data-act="hidedoors">Türen ein/aus</button><button data-act="cat3d" class="${v3d && v3d.catColors ? 'on' : ''}">Bauteilfarben</button>`;
+  else if (tab === 'sec') {
+    const el = secElement(), [lo, hi, def] = sectionRange(S, el, secType);
+    const pos = secPos ?? def;
+    tb.innerHTML = `<label>Element <select id="secel">${secElements().map(e => `<option value="${e.id}" ${e.id === el.id ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></label>
+      <label>Schnitt <select id="sectype"><option value="quer" ${secType === 'quer' ? 'selected' : ''}>Querschnitt (Tiefe)</option><option value="laengs" ${secType === 'laengs' ? 'selected' : ''}>Längsschnitt (Breite)</option><option value="horiz" ${secType === 'horiz' ? 'selected' : ''}>Horizontalschnitt</option></select></label>
+      <label>Lage <input id="secpos" type="range" min="${lo}" max="${hi}" step="1" value="${pos}" style="width:180px"><input id="secposn" type="number" value="${Math.round(pos)}" style="width:80px"> mm</label>
+      <button data-act="zreset">Zoom zurücksetzen</button>`;
+  }
   else if (tab === 'drill') tb.innerHTML = `<label>Seitenwand <select id="drillsel">${drills.map((d, i) => `<option value="${i}" ${i === drillSel ? 'selected' : ''}>${esc(d.label)} – ${d.side === 'L' ? 'linke' : 'rechte'} Seite</option>`).join('')}</select></label><button data-act="zreset">Zoom zurücksetzen</button><button data-act="csv" data-what="drill">CSV</button>`;
   else tb.innerHTML = `<button data-act="csv" data-what="cut">Zuschnitt CSV</button><button data-act="csv" data-what="shop">Einkauf CSV</button><button data-act="print">Drucken</button>`;
 }
@@ -174,14 +194,27 @@ function renderToolbar() {
 function renderView() {
   view3d.hidden = tab !== '3d'; view.hidden = tab === '3d';
   view.classList.toggle('doc', tab === 'lists' || tab === 'drill');
+  view.classList.toggle('sec', tab === 'sec');
   if (tab === 'front') { view.innerHTML = renderFront(S, sc, sel, S.view.frontMode); zoom.cur = panZoom(view.querySelector('svg'), zoom.front); }
   else if (tab === 'top') { view.innerHTML = renderTop(S, sc, sel, S.view.cutZ); zoom.cur = panZoom(view.querySelector('svg'), zoom.top); }
   else if (tab === '3d') {
     if (!v3d) { view3d.innerHTML = ''; v3d = new View3D(view3d, id => { sel = id; renderAll(false); }); }
     v3d.update(S, sc, sel); v3d.setDoors(doorsOpen); v3d.setBed(bedOpen);
   } else if (tab === 'drill') renderDrillTab();
+  else if (tab === 'sec') {
+    const el = secElement(); if (!el) { view.innerHTML = '<p>Kein Element.</p>'; return; }
+    const key = `${el.id}|${secType}`;
+    if (key !== secKey) { secKey = key; secPos = null; zoom.sec = {}; }
+    const [, , def] = sectionRange(S, el, secType);
+    const r = renderSection(S, sc, el, secType, secPos ?? def);
+    view.innerHTML = `<div class="secwrap"><div class="seclegend">${r.legend}<span class="info">Maßketten für das gewählte Element · andere Elemente blass · Mauszeiger auf ein Bauteil zeigt Name und Maße</span></div>${r.svg}</div>`;
+    zoom.cur = panZoom(view.querySelector('svg'), zoom.sec);
+  }
   else renderLists();
 }
+
+function secElements() { return sc.elements.filter(e => !e.alias && sc.boxes.some(b => b.elemId === e.id)); }
+function secElement() { const L = secElements(); return L.find(e => e.id === sel) || L.find(e => e.kind === 'pax') || L[0]; }
 
 function renderDrillTab() {
   if (!drills.length) { view.innerHTML = '<p>Keine Korpusse.</p>'; return; }
@@ -221,6 +254,9 @@ function renderAll(rebuild = true) {
 function onChange(e) {
   const t = e.target;
   if (t.id === 'drillsel') { drillSel = +t.value; renderView(); return; }
+  if (t.id === 'secel') { sel = t.value; renderAll(false); return; }
+  if (t.id === 'sectype') { secType = t.value; secKey = ''; renderView(); renderToolbar(); return; }
+  if (t.id === 'secpos' || t.id === 'secposn') { secPos = +t.value; renderView(); renderToolbar(); return; }
   const path = t.dataset.path; if (!path) return;
   let v = t.type === 'checkbox' ? t.checked : t.value;
   const old = getP(path);
@@ -248,6 +284,7 @@ function applyOuter(path, v) {
 let liveT = null;
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'secpos') { secPos = +t.value; const n = $('#secposn'); if (n) n.value = Math.round(secPos); renderView(); return; }
   if (t.type !== 'number' || !t.dataset.path || t.dataset.path.startsWith('view.')) return;
   const v = parseFloat(t.value); if (!isFinite(v)) return;
   clearTimeout(liveT);
@@ -318,6 +355,7 @@ document.addEventListener('click', e => {
     case 'doors3d': doorsOpen = !doorsOpen; v3d && v3d.setDoors(doorsOpen); renderToolbar(); return;
     case 'bed3d': bedOpen = !bedOpen; v3d && v3d.setBed(bedOpen); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
+    case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
     case 'hidedoors': if (v3d) { v3d.showDoors = !v3d.showDoors; v3d.update(S, sc, sel); } return;
     case 'csv': return downloadCSV(b.dataset.what);
     case 'print': window.print(); return;
@@ -337,7 +375,7 @@ $('#loadFile').addEventListener('change', async e => {
 
 function autofill(key) {
   const run = S.runs[key];
-  const [a, b] = runRange(S, key);
+  const [a, b] = runRange(zoneState(S), key);
   const keep = run.sections.filter(x => x.type !== 'pax');
   const fixed = keep.reduce((s0, x) => s0 + sectionWidth(S, x), 0);
   const len = b - a - fixed;
@@ -370,7 +408,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=6').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=7').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

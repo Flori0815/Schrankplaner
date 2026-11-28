@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=6';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=7';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -168,6 +168,19 @@ export function normalize(s) {
   if (s.bed.cladding === 'equal') s.bed.cladding = 'pax';
   if (!+s.bed.widthGrid) s.bed.widthGrid = 250;
   if (s.bed.depthMode === 'min') for (const k of RUN_KEYS) if (s.runs[k].sections.some(x => x.type === 'bed')) s.runs[k].depth = bedMinDepth(s);
+  // Flankentiefe so reduzieren, dass der freie Teil der Hauptwand ins Türraster passt
+  for (const side of ['left', 'right']) {
+    const R = s.runs[side];
+    if (!R.fitGrid || !['L', 'blindBack', 'blindFlank'].includes(s.corners[side])) continue;
+    const max = +R.maxDepth || 580;
+    R.depth = max;
+    const [a, b] = runRange(zoneState(s), 'back');
+    const mid = b - a;
+    let dep = max - (Math.ceil(mid / 500 - 1e-6) * 500 - mid);
+    if (dep < 300) dep = max - (Math.ceil(mid / 250 - 1e-6) * 250 - mid);
+    R.depth = Math.round(dep * 10) / 10;
+    R.fitInfo = { mid: mid + (max - R.depth), grid: (mid + max - R.depth) % 500 < 1 ? 500 : 250 };
+  }
   for (const k of RUN_KEYS) for (const sec of s.runs[k].sections) {
     if (sec.type === 'pax' || sec.type === 'custom') {
       if (!sec.items) sec.items = presetItems(s, sec, sec.preset || 'empty');
@@ -184,8 +197,73 @@ export function normalize(s) {
   }
 }
 
-// ---------- Szene ----------
+// ---------- Schrankzone (Raum minus Sicherheitsabstand) ----------
+export function zoneState(s) {
+  const g = +s.room.gap || 0;
+  return { ...s, room: { ...s.room, back: s.room.back - 2 * g, left: s.room.left - 2 * g, right: s.room.right - 2 * g } };
+}
+// Weltpunkt -> Abwicklungskoordinate u der Wandansicht
+export function wallU(s, view, x, y) {
+  if (view === 'back') return x;
+  if (view === 'left') return s.room.depth - y;
+  if (view === 'right') return y;
+  return s.room.back - x;
+}
+export const WALLS = ['left', 'back', 'right', 'front'];
+export const WALL_NAMES = { left: 'Wand links (Tür)', back: 'Hauptwand', right: 'Wand rechts', front: 'Fensterwand' };
+export const wallLen = (s, w) => (w === 'back' || w === 'front') ? s.room.back : s.room.depth;
+
 export function buildScene(s) {
+  const z = zoneState(s), g = +s.room.gap || 0;
+  const sc = buildZone(z);
+  const T = p => { p[0] += g; p[1] += g; };
+  for (const b of sc.boxes) { T(b.min); T(b.max); }
+  for (const dr of sc.doors) { T(dr.min); T(dr.max); dr.hinge = [dr.hinge[0] + g, dr.hinge[1] + g]; }
+  for (const bed of sc.beds) bed.frame = { ...bed.frame, P0: [bed.frame.P0[0] + g, bed.frame.P0[1] + g] };
+  const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
+  for (const e of sc.elements) { e.u0 = conv(e.view, e.u0); e.u1 = conv(e.view, e.u1); }
+  for (const bl of sc.blocked) { bl.u0 = conv(bl.view, bl.u0); bl.u1 = conv(bl.view, bl.u1); }
+  roomChecks(s, sc);
+  return sc;
+}
+
+// Raumgeometrie in Weltkoordinaten
+export function roomGeo(s) {
+  const R = s.room, D = R.depth, W = R.back;
+  const dr = R.door, y0 = dr.pos + (dr.width - dr.leaf) / 2;
+  const door = { y0: dr.pos, y1: dr.pos + dr.width, leafY0: y0, leafY1: y0 + dr.leaf, cx: 0, cy: dr.hinge === 'back' ? y0 : y0 + dr.leaf, r: dr.leaf, dir: dr.hinge === 'back' ? 1 : -1 };
+  const desks = (R.desks || []).map(k => ({ ...k, x0: k.pos, x1: k.pos + k.width, y0: D - k.depth, y1: D }));
+  const windows = (R.windows || []).map(w => ({ ...w, x0: w.pos, x1: w.pos + w.width }));
+  return { W, D, door, desks, windows };
+}
+function rectHitsQuarter(r, c) {   // Rechteck vs. Viertelkreis (Türschwenk in +x, dir in y)
+  const px = Math.max(r.x0, Math.min(c.cx, r.x1)), py = Math.max(r.y0, Math.min(c.cy, r.y1));
+  const inQuad = r.x1 > c.cx && (c.dir > 0 ? r.y1 > c.cy : r.y0 < c.cy);
+  return inQuad && Math.hypot(px - c.cx, py - c.cy) < c.r;
+}
+const overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+function roomChecks(s, sc) {
+  const G = roomGeo(s);
+  const bedRects = sc.beds.map(bed => {
+    const fr = bed.frame, el = sc.elements.find(e => e.id === bed.id);
+    const p = (u, dd) => [fr.P0[0] + fr.eu[0] * u + fr.n[0] * dd, fr.P0[1] + fr.eu[1] * u + fr.n[1] * dd];
+    const a = p(bed.uc - el.bed.foW / 2, bed.dp), c = p(bed.uc + el.bed.foW / 2, bed.dp + bed.foL);
+    return { x0: Math.min(a[0], c[0]), x1: Math.max(a[0], c[0]), y0: Math.min(a[1], c[1]), y1: Math.max(a[1], c[1]), id: bed.id };
+  });
+  sc.bedOpenRects = bedRects;
+  for (const k of G.desks) {
+    if (rectHitsQuarter(k, G.door)) sc.warnings.push({ m: `Zimmertür schlägt an den Schreibtisch ${k.width / 10} cm` });
+    for (const b of bedRects) if (overlap(k, b)) sc.warnings.push({ m: `Ausgeklapptes Bett überschneidet den Schreibtisch ${k.width / 10} cm`, id: b.id });
+  }
+  for (const b of bedRects) if (rectHitsQuarter(b, G.door)) sc.warnings.push({ m: 'Zimmertür schlägt an das ausgeklappte Bett', id: b.id });
+  // Schränke im Türschwenk
+  for (const bx of sc.boxes) {
+    const r = { x0: bx.min[0], x1: bx.max[0], y0: bx.min[1], y1: bx.max[1] };
+    if (bx.min[2] < s.room.door.height && rectHitsQuarter(r, G.door)) { sc.warnings.push({ m: 'Schrank ragt in den Schwenkbereich der Zimmertür', id: bx.elemId }); break; }
+  }
+}
+
+function buildZone(s) {
   const d = derive(s), M = s.mat, P = s.pax, t = M.t;
   const style = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
   const sc = { d, boxes: [], doors: [], beds: [], elements: [], blocked: [], warnings: [], buy: [], drill: [], dims: {} };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=6';
+import { MAT, profileParts } from './svg2d.js?v=7';
+import { CAT, catOf } from './sections.js?v=7';
 
 export class View3D {
   constructor(el, onPick) {
@@ -11,7 +12,7 @@ export class View3D {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg3d').trim() || '#eef0f2');
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
-    this.camera.position.set(1.7, 2.0, 6.8);
+    this.camera.position.set(1.7, 2.6, 7.6);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(1.7, 1.1, 0.8);
     this.controls.enableDamping = true;
@@ -81,18 +82,26 @@ export class View3D {
     if (this.showRoom) {
       const room = new THREE.Group();
       const wm = this.mat('#f4f1ec', { side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, Math.max(s.room.left, s.room.right) + 600), this.mat('#d9d3c8', { side: THREE.DoubleSide }));
-      fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, -1, (Math.max(s.room.left, s.room.right) + 600) / 2); room.add(fl);
+      const D = s.room.depth, R = s.room;
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, D), this.mat('#d9d3c8', { side: THREE.DoubleSide }));
+      fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, -1, D / 2); room.add(fl);
       const bw = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wm); bw.position.set(W / 2, H / 2, -1); room.add(bw);
-      const lw = new THREE.Mesh(new THREE.PlaneGeometry(s.room.left, H), wm); lw.rotation.y = Math.PI / 2; lw.position.set(-1, H / 2, s.room.left / 2); room.add(lw);
-      const rw = new THREE.Mesh(new THREE.PlaneGeometry(s.room.right, H), wm); rw.rotation.y = -Math.PI / 2; rw.position.set(W + 1, H / 2, s.room.right / 2); room.add(rw);
+      // linke Wand mit Türöffnung
+      const seg = (z0, z1, y0, y1, x) => { if (z1 - z0 < 1 || y1 - y0 < 1) return; const m = new THREE.Mesh(new THREE.PlaneGeometry(z1 - z0, y1 - y0), wm); m.rotation.y = Math.PI / 2; m.position.set(x, (y0 + y1) / 2, (z0 + z1) / 2); room.add(m); };
+      seg(0, R.door.pos, 0, H, -1); seg(R.door.pos + R.door.width, D, 0, H, -1); seg(R.door.pos, R.door.pos + R.door.width, R.door.height, H, -1);
+      const rw = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wm); rw.rotation.y = -Math.PI / 2; rw.position.set(W + 1, H / 2, D / 2); room.add(rw);
+      // Schreibtische (Eiche)
+      for (const k of R.desks || []) {
+        const top = this.boxMesh(k.width, 30, k.depth, '#b98b58', null); top.position.set(k.pos + k.width / 2, k.height - 15, D - k.depth / 2); room.add(top);
+        for (const lx of [k.pos + 40, k.pos + k.width - 40]) { const leg = this.boxMesh(50, k.height - 30, k.depth - 80, '#8a6237', null); leg.position.set(lx, (k.height - 30) / 2, D - k.depth / 2); room.add(leg); }
+      }
       this.root.add(room);
     }
     let selBox = null;
     for (const b of sc.boxes) {
       if (b.bedPart) continue;
       const sx = b.max[0] - b.min[0], sy = b.max[2] - b.min[2], sz = b.max[1] - b.min[1];
-      const color = b.color || (MAT[b.mat] || MAT.mpx)[0];
+      const color = this.catColors ? CAT[catOf(b)].c : (b.color || (MAT[b.mat] || MAT.mpx)[0]);
       const m = this.boxMesh(sx, sy, sz, color, b.elemId, b.mat !== 'item');
       m.position.set(b.min[0] + sx / 2, b.min[2] + sy / 2, b.min[1] + sz / 2);
       this.root.add(m);
@@ -103,7 +112,8 @@ export class View3D {
       const piv = new THREE.Group();
       piv.position.set(dr.hinge[0], dr.z0, dr.hinge[1]);
       const alongX = dr.s[0] !== 0;
-      const m = this.boxMesh(alongX ? dr.w : dr.t, dr.h, alongX ? dr.t : dr.w, dr.color, dr.elemId);
+      const dcol = this.catColors ? CAT.door.c : dr.color;
+      const m = this.boxMesh(alongX ? dr.w : dr.t, dr.h, alongX ? dr.t : dr.w, dcol, dr.elemId);
       m.position.set(dr.s[0] * dr.w / 2 + dr.n[0] * dr.t / 2, dr.h / 2, dr.s[1] * dr.w / 2 + dr.n[1] * dr.t / 2);
       piv.add(m);
       // Profil: a entlang s, b nach oben, z nach außen (n) ab Türvorderseite
@@ -129,7 +139,7 @@ export class View3D {
       grp.matrixAutoUpdate = false; grp.matrix.copy(mtx);
       const piv = new THREE.Group(); piv.position.set(bed.uc, bed.hp, bed.dp);
       for (const p of bed.parts) {
-        const color = p.color || (MAT[p.mat] || MAT.mpx)[0];
+        const color = this.catColors ? CAT[catOf({ ...p, bedPart: true })].c : (p.color || (MAT[p.mat] || MAT.mpx)[0]);
         const m = this.boxMesh(p.X1 - p.X0, p.Y1 - p.Y0, p.Z1 - p.Z0, color, bed.id);
         m.position.set((p.X0 + p.X1) / 2, (p.Y0 + p.Y1) / 2, (p.Z0 + p.Z1) / 2);
         piv.add(m);

@@ -2,10 +2,26 @@
 let idc = 1;
 export const uid = (p = 's') => `${p}${Date.now().toString(36)}${(idc++).toString(36)}`;
 
+// Raum nach Aufmaß: Hauptwand 3,42 m, Tür links ab 1,21 m (Rahmen 1,03 m), Raumtiefe 3,70 m,
+// zwei Fenster (Leibung 1,09 m) in der Wand gegenüber, zwei Eichen-Schreibtische davor.
+export function roomDefaults() {
+  return {
+    height: 2450, ceilingGap: 10,
+    back: 3420,                // Hauptwand
+    depth: 3700,               // Raumtiefe (Flankenwände) = 1210 + 1030 + 1460
+    gap: 10,                   // Sicherheitsabstand Schrank – Wand / Tür
+    left: 1210,                // Schrankzone Flanke links bis (Türrahmen) ab Hauptwand
+    right: 2500,               // Schrankzone Flanke rechts bis ab Hauptwand
+    door: { pos: 1210, width: 1030, leaf: 900, height: 2100, hinge: 'back' },   // linke Wand, ab Hauptwand
+    windows: [ { pos: 370, width: 1090, sill: 900, height: 1300 }, { pos: 1980, width: 1090, sill: 900, height: 1300 } ], // Fensterwand, ab linker Wand
+    desks: [ { pos: 215, width: 1400, depth: 800, height: 750 }, { pos: 1725, width: 1600, depth: 800, height: 750 } ],
+  };
+}
+
 export function defaultState() {
   return {
-    version: 3,
-    room: { height: 2450, ceilingGap: 10, left: 1200, back: 3400, right: 2400 },
+    version: 4,
+    room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
     topFront: 'cut',           // 'cut' = PAX-Tür 229 gekürzt, 'mpx' = Multiplex-Front
@@ -43,12 +59,12 @@ export function defaultState() {
       shelves: 4,              // Böden im Eckkorpus
     },
     runs: {
-      left:  { depth: 580, align: 'end',   autoFiller: false, sections: [] },
+      left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, sections: [] },
       back:  { depth: 580, align: 'start', autoFiller: true, sections: [
         { id: uid(), type: 'pax', size: 100, doors: true, hinge: 'L', preset: 'shirts' },
-        { id: uid(), type: 'custom', innerW: 384, doors: false, nDoors: 0, preset: 'shelves' },
+        { id: uid(), type: 'pax', size: 50, doors: true, hinge: 'R', preset: 'shelves' },
       ] },
-      right: { depth: 580, align: 'start', autoFiller: true, sections: [
+      right: { depth: 580, align: 'start', autoFiller: false, sections: [
         { id: uid(), type: 'bed' },
       ] },
     },
@@ -78,8 +94,15 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || (s.version !== 2 && s.version !== 3)) return d;
+  if (!s || ![2, 3, 4].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
+  if (s.version === 3) {
+    // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
+    s.version = 4;
+    s.room = { ...roomDefaults(), height: s.room.height, ceilingGap: s.room.ceilingGap };
+    s.runs.left.fitGrid = true; s.runs.left.maxDepth = 580;
+    s.runs.right.autoFiller = false;
+  }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
       if (b[k] === undefined) b[k] = a[k];
