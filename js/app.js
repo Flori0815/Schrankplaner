@@ -1,9 +1,9 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=8';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=8';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=8';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=8';
-import { renderSection, sectionRange } from './sections.js?v=8';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=8';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=9';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=9';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=9';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=9';
+import { renderSection, sectionRange } from './sections.js?v=9';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=9';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -119,13 +119,17 @@ function bedFields() {
     ${selF('Lattenrost', 'bed.rost', [['2x80', '2 × 80×200 (mit Mittelauflage)'], ['1x160', '1 × 160×200']])}
     ${num('Lattenrost Höhe', 'bed.rostH')}${num('Luftspalt unter Rost', 'bed.airGap')}
     ${num('Rahmen Multiplex', 'bed.frameT')}${num('Zargenhöhe', 'bed.frameH')}${num('Bodenplatte/Front', 'bed.frontT')}
-    ${num('Platz Beschlag je Seite', 'bed.mechClear')}${num('Drehpunkt/UK Bett über Boden', 'bed.pivotH')}${num('Bettschrank OK', 'bed.cabinetH')}
+    ${num('Platz Zarge–Schrankseite (Lagerbock)', 'bed.mechClear')}${num('Bettschrank OK', 'bed.cabinetH')}
+    <b class="info">Drehachse (massiver Rundstahl)</b>
+    ${num('Achse Ø', 'bed.rodD')}${num('Achse hinter Korpusvorderkante', 'bed.axisInset')}
+    ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
+    ${num('Lattenrost höher setzen um', 'bed.raise', 5)}
     ${num('Matratze kg', 'bed.matKg')}${num('Lattenrost kg (je)', 'bed.rostKg')}
     <div class="kv"><span>Rahmen außen</span><b>${r0(bd.foW)} × ${r0(bd.foL)}</b><span>Schrank außen breit</span><b>${r0(bd.outerW)}</b>
-    ${el && el.bed ? `<span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
-    <span>Platz Beschlag je Seite</span><b>${r0(el.bed.mech)} mm</b>${el.bedFronts ? `<span>Bettfronten</span><b>${el.bedFronts.map(r0).join(' / ')}</b>` : ''}
+    ${el && el.bed ? `<span>Achse über Boden / hinter Vorderkante</span><b>${r0(el.bed.axisZ)} / ${r0(el.bed.axisD)} mm</b><span>Bett ausgeklappt über Boden</span><b>${r0(el.bed.floorGap)} mm</b><span>Achse Länge / Gewicht</span><b>${r0(el.bed.rodL)} mm / ${el.bed.rodKg.toFixed(1)} kg</b><span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
+    <span>Platz Zarge–Seite je Seite</span><b>${r0(el.bed.mech)} mm</b>${el.bedFronts ? `<span>Bettfronten</span><b>${el.bedFronts.map(r0).join(' / ')}</b>` : ''}
     <span>Ausladung</span><b>${r0(el.bed.openReach)} mm</b>${el.bed.passage !== undefined ? `<span>Durchgang offen</span><b>${r0(el.bed.passage)} mm</b>` : ''}` : ''}</div>
-    <div class="info">Beschlag (Gasdruckfedern) nach Bettgewicht und Herstellerangaben zu Drehpunkt und Seitenabstand wählen, dann „Platz Beschlag“ und „Drehpunkt“ anpassen.</div>`;
+    <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Gasdruckfedern als Hubhilfe nach Bettgewicht auslegen. Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
 }
 
 // ---------------- Inspektor ----------------
@@ -417,7 +421,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=8').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=9').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
