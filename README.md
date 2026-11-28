@@ -14,6 +14,9 @@ Türen, Scharniere und KOMPLEMENT-Inneneinrichtung werden bei IKEA gekauft.
 - Inneneinrichtung im 32-mm-Lochraster mit KOMPLEMENT-Teilen (Artikelnummern aus der Kaufhilfe 10/2026) und Vorlagen
 - Klappbett 160×200 in Multiplex mit gekauftem Lattenrost (2×80 oder 1×160): Bettrahmen, Prüfung von Einklapptiefe und Höhe, Gewicht für die Wahl der Gasdruckfedern, Durchgang vor dem ausgeklappten Bett
 - Ansichten: abgewickelte Fronten (mit Türen / Innenansicht), Draufsicht mit Türschwenkbereichen, 3D mit Türen und Bett auf/zu
+- Raumskizze nach Aufmaß: Hauptwand, Raumtiefe, Zimmertür mit Schwenkbereich, Fenster, Schreibtische; 10 mm Sicherheitsabstand zu Wänden und Tür; Kollisionsprüfung Tür/Bett/Schreibtisch
+- Flankentiefe automatisch so reduziert, dass die Hauptwand ins Türraster passt
+- 2D-Schnitte (Quer-, Längs-, Horizontalschnitt) mit Bauteilfarben und Maßketten; Bauteilfarben auch in 3D
 - Bohrplan je Seitenwand mit Lochreihen, Scharnier-Montageplatten und Nut
 - Zuschnittliste, Einkaufsliste und Bohrplan als CSV
 - Speichern/Laden als JSON, automatische Speicherung im Browser

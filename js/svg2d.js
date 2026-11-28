@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=6';
-import { RUN_KEYS, RUN_NAMES } from './build.js?v=6';
+import { INTERIOR } from './catalog.js?v=7';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=7';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
@@ -35,42 +35,71 @@ function profileSVG(prof, x0, y0, w, h) {
 }
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-function proj(s, key, x, y) {
+export function proj(s, key, x, y) {
+  const W = s.room.back, D = s.room.depth;
   if (key === 'back') return [x, y];
-  if (key === 'left') return [s.room.left - y, x];
-  return [y, s.room.back - x];
+  if (key === 'left') return [D - y, x];
+  if (key === 'right') return [y, W - x];
+  return [W - x, D - y];
 }
-function projBox(s, key, b) {
+export function projBox(s, key, b) {
   const a = proj(s, key, b.min[0], b.min[1]), c = proj(s, key, b.max[0], b.max[1]);
   return { u0: Math.min(a[0], c[0]), u1: Math.max(a[0], c[0]), d0: Math.min(a[1], c[1]), d1: Math.max(a[1], c[1]), z0: b.min[2], z1: b.max[2] };
 }
 
-function dimH(x0, x1, y, text, cls = 'dim') {
+export function dimH(x0, x1, y, text, cls = 'dim') {
   if (x1 - x0 < 1) return '';
   return `<g class="${cls}"><line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}"/><line x1="${x0}" y1="${y - 25}" x2="${x0}" y2="${y + 25}"/><line x1="${x1}" y1="${y - 25}" x2="${x1}" y2="${y + 25}"/>` +
     `<text x="${(x0 + x1) / 2}" y="${y - 14}" text-anchor="middle">${text}</text></g>`;
 }
-function dimV(x, y0, y1, text, cls = 'dim') {
+export function dimV(x, y0, y1, text, cls = 'dim') {
   if (Math.abs(y1 - y0) < 1) return '';
   const ym = (y0 + y1) / 2;
   return `<g class="${cls}"><line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/><line x1="${x - 25}" y1="${y0}" x2="${x + 25}" y2="${y0}"/><line x1="${x - 25}" y1="${y1}" x2="${x + 25}" y2="${y1}"/>` +
     `<text x="${x - 14}" y="${ym}" text-anchor="middle" transform="rotate(-90 ${x - 14} ${ym})">${text}</text></g>`;
 }
 
-const DEFS = `<defs><pattern id="hatch" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="60" stroke="#9a8f80" stroke-width="6"/></pattern></defs>`;
+export const DEFS = `<defs><pattern id="hatch" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="60" stroke="#9a8f80" stroke-width="6"/></pattern></defs>`;
+
+// Öffnungen und Möbel einer Wand in Abwicklungskoordinaten
+function wallFeatures(s, key) {
+  const G = roomGeo(s), R = s.room;
+  let g = '';
+  if (key === 'left') {
+    const u0 = R.depth - G.door.y1, u1 = R.depth - G.door.y0;
+    g += `<rect x="${u0}" y="${-R.door.height}" width="${u1 - u0}" height="${R.door.height}" class="opening"/><text x="${(u0 + u1) / 2}" y="${-R.door.height / 2}" text-anchor="middle" class="label">Tür</text>`;
+    g += dimH(u0, u1, -R.door.height - 60, `${R.door.width}`, 'dim odim') + dimH(u1, R.depth, -R.door.height - 60, `${f1(G.door.y0)}`, 'dim odim') + dimH(0, u0, -R.door.height - 60, `${f1(R.depth - G.door.y1)}`, 'dim odim');
+  }
+  if (key === 'front') {
+    let last = 0;
+    const ws = [...G.windows].sort((a, b) => (R.back - b.x1) - (R.back - a.x1));
+    for (const w of ws) {
+      const u0 = R.back - w.x1, u1 = R.back - w.x0;
+      g += `<rect x="${u0}" y="${-(w.sill + w.height)}" width="${u1 - u0}" height="${w.height}" class="window"/>`;
+      g += dimH(last, u0, -(w.sill + w.height) - 60, `${f1(u0 - last)}`, 'dim odim') + dimH(u0, u1, -(w.sill + w.height) - 60, `${f1(u1 - u0)}`, 'dim odim');
+      last = u1;
+    }
+    if (ws.length) g += dimH(last, R.back, -(ws[0].sill + ws[0].height) - 60, `${f1(R.back - last)}`, 'dim odim');
+    for (const k of G.desks) {
+      const u0 = R.back - k.x1, u1 = R.back - k.x0;
+      g += `<rect x="${u0}" y="${-k.height}" width="${u1 - u0}" height="40" class="desk"/><rect x="${u0 + 30}" y="${-k.height + 40}" width="50" height="${k.height - 40}" class="desk"/><rect x="${u1 - 80}" y="${-k.height + 40}" width="50" height="${k.height - 40}" class="desk"/>`;
+      g += `<text x="${(u0 + u1) / 2}" y="${-k.height - 30}" text-anchor="middle" class="small">Schreibtisch ${k.width / 10}×${k.depth / 10}</text>`;
+    }
+  }
+  return g;
+}
 
 // ---------------- Frontansicht (abgewickelt) ----------------
 export function renderFront(s, sc, selId, mode) {
   const d = sc.d, gapW = 700;
-  const lens = { left: s.room.left, back: s.room.back, right: s.room.right };
   let off = 0, out = '';
   const H = s.room.height;
-  for (const key of RUN_KEYS) {
-    const L = lens[key];
+  for (const key of WALLS) {
+    const L = wallLen(s, key);
     let g = `<g transform="translate(${off},0)">`;
     g += `<rect x="0" y="${-H}" width="${L}" height="${H}" class="wall"/>`;
-    g += `<text x="${L / 2}" y="${-H - 120}" class="title" text-anchor="middle">${RUN_NAMES[key]} (${L} mm)</text>`;
-    // Boxen
+    g += `<text x="${L / 2}" y="${-H - 120}" class="title" text-anchor="middle">${WALL_NAMES[key]} (${L} mm)</text>`;
+    g += wallFeatures(s, key);
     const items = [];
     for (const b of sc.boxes) if (b.views.includes(key)) items.push({ b, p: projBox(s, key, b) });
     if (mode === 'doors') for (const dr of sc.doors) if (dr.view === key) items.push({ door: dr, p: projBox(s, key, dr) });
@@ -99,17 +128,20 @@ export function renderFront(s, sc, selId, mode) {
       if (b.profile) g += profileSVG(b.profile, p.u0, -p.z1, p.u1 - p.u0, p.z1 - p.z0);
     }
     for (const bl of sc.blocked) if (bl.view === key) g += `<rect x="${bl.u0}" y="${-d.avail}" width="${bl.u1 - bl.u0}" height="${d.avail}" fill="url(#hatch)" opacity=".55"/><text x="${(bl.u0 + bl.u1) / 2}" y="${-d.avail / 2}" text-anchor="middle" class="small" transform="rotate(-90 ${(bl.u0 + bl.u1) / 2} ${-d.avail / 2})">${bl.label}</text>`;
-    // Elemente: Hit-Fläche, Label, Maßkette
     const els = sc.elements.filter(e => e.view === key).sort((a, c) => a.u0 - c.u0);
+    let prev = 0;
     for (const e of els) {
       g += `<rect x="${e.u0}" y="${-d.avail}" width="${e.u1 - e.u0}" height="${d.avail}" class="hit${e.id === selId ? ' selected' : ''}" data-id="${e.id}"/>`;
       if (e.u1 - e.u0 > 250) g += `<text x="${(e.u0 + e.u1) / 2}" y="${-d.avail - 40}" text-anchor="middle" class="label">${esc(e.label)}</text>`;
+      if (e.u0 - prev > 0.5) g += dimH(prev, e.u0, 150, f1(e.u0 - prev), 'dim odim');
       g += dimH(e.u0, e.u1, 150, f1(e.u1 - e.u0));
+      prev = e.u1;
     }
+    if (els.length && L - prev > 0.5) g += dimH(prev, L, 150, f1(L - prev), 'dim odim');
     g += dimH(0, L, 330, `${L}`);
     g += `<line x1="-200" y1="0" x2="${L + 200}" y2="0" class="floor"/>`;
-    if (key === 'left') {
-      let x = -150;
+    if (key === 'back') {
+      const x = -150;
       g += dimV(x, 0, -d.plinth, `${f1(d.plinth)}`);
       g += dimV(x, -d.plinth, -d.Htot, `${f1(d.Htot - d.plinth)}`);
       if (d.Ht > 2) g += dimV(x, -d.Htot, -d.avail, `${f1(d.Ht)}`);
@@ -123,20 +155,32 @@ export function renderFront(s, sc, selId, mode) {
   return `<svg xmlns="${NS}" class="draw" data-vb="${-600} ${-H - 350} ${W + 1000} ${H + 850}">${DEFS}${out}</svg>`;
 }
 
-// ---------------- Draufsicht ----------------
+// ---------------- Draufsicht / Raumskizze ----------------
 export function renderTop(s, sc, selId, cutZ) {
-  const W = s.room.back, L = s.room.left, R = s.room.right;
-  let g = '';
-  const depthMax = Math.max(L, R);
-  g += `<rect x="0" y="0" width="${W}" height="${depthMax}" class="floorplan"/>`;
-  g += `<polyline points="-60,${L} -60,-60 ${W + 60},-60 ${W + 60},${R}" class="wallline"/>`;
-  // Elemente Grundfläche
-  const boxes = sc.boxes.filter(b => b.min[2] <= cutZ && b.max[2] >= cutZ);
-  for (const b of boxes) {
+  const G = roomGeo(s), W = G.W, D = G.D, R = s.room, gp = +R.gap || 0;
+  const t = 120;
+  let g = `<rect x="0" y="0" width="${W}" height="${D}" class="floorplan"/>`;
+  // Wände (mit Öffnungen)
+  g += `<rect x="${-t}" y="${-t}" width="${W + 2 * t}" height="${t}" class="wallfill"/>`;
+  g += `<rect x="${-t}" y="0" width="${t}" height="${G.door.y0}" class="wallfill"/><rect x="${-t}" y="${G.door.y1}" width="${t}" height="${D - G.door.y1 + t}" class="wallfill"/>`;
+  g += `<rect x="${W}" y="0" width="${t}" height="${D + t}" class="wallfill"/>`;
+  let x = 0;
+  for (const w of [...G.windows].sort((a, b) => a.x0 - b.x0)) { g += `<rect x="${x}" y="${D}" width="${w.x0 - x}" height="${t}" class="wallfill"/><rect x="${w.x0}" y="${D + 30}" width="${w.width}" height="${t - 60}" class="window"/>`; x = w.x1; }
+  g += `<rect x="${x}" y="${D}" width="${W - x}" height="${t}" class="wallfill"/>`;
+  // Zimmertür
+  const dd = G.door, ex = dd.cx + dd.r, ey = dd.cy;
+  const ly = dd.cy + dd.dir * dd.r;
+  g += `<line x1="0" y1="${dd.cy}" x2="${dd.r}" y2="${dd.cy}" class="roomdoor"/><path d="M${dd.r},${dd.cy} A${dd.r},${dd.r} 0 0 ${dd.dir > 0 ? 1 : 0} 0,${ly}" class="arc"/>`;
+  g += `<text x="${dd.r / 2}" y="${(dd.y0 + dd.y1) / 2}" text-anchor="middle" class="small">Tür</text>`;
+  // Schreibtische
+  for (const k of G.desks) g += `<rect x="${k.x0}" y="${k.y0}" width="${k.width}" height="${k.depth}" class="desk"/><text x="${(k.x0 + k.x1) / 2}" y="${(k.y0 + k.y1) / 2}" text-anchor="middle" class="label">Schreibtisch ${k.width / 10}×${k.depth / 10}</text>`;
+  // Schrankzone (Sicherheitsabstand)
+  g += `<polyline points="${gp},${R.left - gp} ${gp},${gp} ${W - gp},${gp} ${W - gp},${R.right - gp}" class="zone"/>`;
+  // Bauteile im Schnitt
+  for (const b of sc.boxes.filter(b => b.min[2] <= cutZ && b.max[2] >= cutZ)) {
     const c = b.color ? [b.color, '#777'] : (MAT[b.mat] || MAT.mpx);
     g += `<rect x="${b.min[0]}" y="${b.min[1]}" width="${b.max[0] - b.min[0]}" height="${b.max[1] - b.min[1]}" fill="${c[0]}" stroke="${c[1]}" stroke-width="3" data-id="${b.elemId}"/>`;
   }
-  // Türen + Schwenkbereich
   for (const dr of sc.doors) {
     if (dr.kind === 'top') continue;
     const [hx, hy] = dr.hinge;
@@ -146,30 +190,33 @@ export function renderTop(s, sc, selId, cutZ) {
     g += `<rect x="${dr.min[0]}" y="${dr.min[1]}" width="${dr.max[0] - dr.min[0]}" height="${dr.max[1] - dr.min[1]}" fill="${dr.color}" stroke="#555" stroke-width="3" data-id="${dr.elemId}"/>`;
     g += `<path d="M${fx},${fy} A${dr.w},${dr.w} 0 0 ${cross > 0 ? 1 : 0} ${ox},${oy} L${hx},${hy}" class="arc"/>`;
   }
-  // Bett ausgeklappt
-  for (const bed of sc.beds) {
-    const fr = bed.frame, el = sc.elements.find(e => e.id === bed.id);
-    const p = (u, dd) => [fr.P0[0] + fr.eu[0] * u + fr.n[0] * dd, fr.P0[1] + fr.eu[1] * u + fr.n[1] * dd];
-    const a = p(bed.uc - el.bed.foW / 2, bed.dp), c = p(bed.uc + el.bed.foW / 2, bed.dp + bed.foL);
-    const x0 = Math.min(a[0], c[0]), y0 = Math.min(a[1], c[1]), w = Math.abs(c[0] - a[0]), h = Math.abs(c[1] - a[1]);
-    g += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" class="bedopen" data-id="${bed.id}"/><text x="${x0 + w / 2}" y="${y0 + h / 2}" text-anchor="middle" class="label">Klappbett ausgeklappt</text>`;
-    g += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 90}" text-anchor="middle" class="small">${f1(el.bed.foW)} × ${f1(el.bed.foL)}</text>`;
+  for (const r of sc.bedOpenRects || []) {
+    const el = sc.elements.find(e => e.id === r.id);
+    g += `<rect x="${r.x0}" y="${r.y0}" width="${r.x1 - r.x0}" height="${r.y1 - r.y0}" class="bedopen" data-id="${r.id}"/><text x="${(r.x0 + r.x1) / 2}" y="${(r.y0 + r.y1) / 2}" text-anchor="middle" class="label">Klappbett ausgeklappt</text>`;
+    g += `<text x="${(r.x0 + r.x1) / 2}" y="${(r.y0 + r.y1) / 2 + 90}" text-anchor="middle" class="small">${f1(el.bed.foW)} × ${f1(el.bed.foL)}</text>`;
   }
-  // Auswahl / Hit
+  // Auswahlflächen
   for (const e of sc.elements) {
     if (e.alias) continue;
-    const fr = { back: [[1, 0], [0, 1], [0, 0]], left: [[0, -1], [1, 0], [0, L]], right: [[0, 1], [-1, 0], [W, 0]] }[e.view];
-    const p = (u, dd) => [fr[2][0] + fr[0][0] * u + fr[1][0] * dd, fr[2][1] + fr[0][1] * u + fr[1][1] * dd];
-    const a = p(e.u0, 0), c = p(e.u1, e.D);
-    g += `<rect x="${Math.min(a[0], c[0])}" y="${Math.min(a[1], c[1])}" width="${Math.abs(c[0] - a[0])}" height="${Math.abs(c[1] - a[1])}" class="hit${e.id === selId ? ' selected' : ''}" data-id="${e.id}"/>`;
+    let r;
+    if (e.view === 'back') r = [e.u0, gp, e.u1 - e.u0, e.D];
+    else if (e.view === 'left') r = [gp, D - e.u1, e.D, e.u1 - e.u0];
+    else r = [W - gp - e.D, e.u0, e.D, e.u1 - e.u0];
+    g += `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" class="hit${e.id === selId ? ' selected' : ''}" data-id="${e.id}"/>`;
   }
   // Maße
-  g += dimH(0, W, -200, `${W}`);
-  g += dimV(-250, L, 0, `${L}`).replace(/rotate\(-90/g, 'rotate(-90');
-  g += dimV(W + 300, R, 0, `${R}`);
-  const dB = s.runs.back.depth;
-  g += dimV(W / 2, dB, 0, `${dB}`);
-  return `<svg xmlns="${NS}" class="draw" data-vb="${-600} ${-500} ${W + 1200} ${depthMax + 900}">${DEFS}${g}</svg>`;
+  g += dimH(0, W, -t - 120, `${W}`);
+  g += dimV(-t - 200, D, 0, `${D}`);
+  g += dimV(-t - 60, dd.y0, 0, `${f1(dd.y0)}`, 'dim odim') + dimV(-t - 60, dd.y1, dd.y0, `${R.door.width}`, 'dim odim') + dimV(-t - 60, D, dd.y1, `${f1(D - dd.y1)}`, 'dim odim');
+  let lx = W;
+  for (const w of [...G.windows].sort((a, b) => b.x1 - a.x1)) { g += dimH(w.x1, lx, D + t + 120, `${f1(lx - w.x1)}`, 'dim odim') + dimH(w.x0, w.x1, D + t + 120, `${w.width}`, 'dim odim'); lx = w.x0; }
+  g += dimH(0, lx, D + t + 120, `${f1(lx)}`, 'dim odim');
+  for (const k of G.desks) g += dimH(k.x0, k.x1, k.y0 - 60, `${k.width}`);
+  const dims = [['back', s.runs.back.depth], ['left', s.runs.left.depth], ['right', s.runs.right.depth]];
+  g += dimV(W / 2, gp + dims[0][1], gp, `${f1(dims[0][1])}`);
+  g += dimH(gp, gp + dims[1][1], R.left - 200, `${f1(dims[1][1])}`);
+  g += dimH(W - gp - dims[2][1], W - gp, R.right - 100, `${f1(dims[2][1])}`);
+  return `<svg xmlns="${NS}" class="draw" data-vb="${-t - 500} ${-t - 400} ${W + 2 * t + 900} ${D + 2 * t + 800}">${DEFS}${g}</svg>`;
 }
 
 // ---------------- Bohrplan ----------------
