@@ -36,6 +36,7 @@ export function defaultState() {
       frameInset: 25,          // Rücksprung Sockelrahmen vorne
       frameCross: 600,         // max. Abstand Querriegel Sockelrahmen
       crownT: 18,              // Zierleiste Stärke
+      handle: 0,               // Griff/Knopf-Tiefe (0 = Drucköffner/grifflos)
       density: 680,            // kg/m³ Birke-Multiplex
       edgeGap: 3,              // Fuge Front/Front
     },

@@ -1,9 +1,9 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=7';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=7';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=7';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=7';
-import { renderSection, sectionRange } from './sections.js?v=7';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=7';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=8';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=8';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=8';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=8';
+import { renderSection, sectionRange } from './sections.js?v=8';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=8';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -70,12 +70,12 @@ function renderSide() {
   h += `</details>
   <details><summary>Ecken</summary>
     ${selF('Ecke links', 'corners.left', cornerOpts)}${selF('Ecke rechts', 'corners.right', cornerOpts)}
-    ${num('Öffnung L-Eck', 'corners.open')}${num('Öffnung Blindeck links', 'corners.blindOpenL')}${num('Öffnung Blindeck rechts', 'corners.blindOpenR')}${num('Eck-Passleiste', 'corners.filler')}${num('Böden im Eckkorpus', 'corners.shelves')}</details>
+    ${num('Öffnung L-Eck', 'corners.open')}${num('Öffnung Blindeck links', 'corners.blindOpenL')}${num('Öffnung Blindeck rechts', 'corners.blindOpenR')}${num('Eck-Passleiste (Blindeck)', 'corners.filler')}${cornerClearInfo()}${num('Böden im Eckkorpus', 'corners.shelves')}</details>
   <details><summary>Klappbett</summary>${bedFields()}</details>
   <details><summary>Material & Konstruktion</summary>
     ${num('Multiplex Korpus', 'mat.t')}${num('Rückwand', 'mat.backT')}${num('Nuttiefe', 'mat.grooveDepth')}${num('Nut ab Hinterkante', 'mat.grooveInset')}
     ${num('Türstärke', 'mat.doorT')}${num('Fuge Fronten', 'mat.edgeGap', 0.5)}${num('Sockelrahmen Rücksprung', 'mat.frameInset')}${num('Querriegel max. Abstand', 'mat.frameCross')}
-    ${num('Zierleiste Stärke', 'mat.crownT')}${num('Dichte kg/m³', 'mat.density')}${num('Min. Aufsatzhöhe', 'topBoxMin')}</details>
+    ${num('Zierleiste Stärke', 'mat.crownT')}${num('Griff/Knopf-Tiefe (0 = grifflos)', 'mat.handle')}${num('Dichte kg/m³', 'mat.density')}${num('Min. Aufsatzhöhe', 'topBoxMin')}</details>
   <details><summary>PAX-Maße & Lochraster</summary>
     <div class="note">Werte vor dem Bohren an einem Original-KOMPLEMENT-Teil und an den vorgebohrten Türen nachmessen.</div>
     ${num('Innenbreite 50', 'pax.innerW.50')}${num('Innenbreite 75', 'pax.innerW.75')}${num('Innenbreite 100', 'pax.innerW.100')}
@@ -89,6 +89,15 @@ function renderSide() {
   side.innerHTML = h;
   side.querySelectorAll('details').forEach((x, i) => { if (keepOpen.length) x.open = keepOpen[i] ?? x.open; });
   side.scrollTop = st;
+}
+
+function cornerClearInfo() {
+  const cc = sc.cornerClear || {}, out = [];
+  for (const sd of ['left', 'right']) {
+    const c = cc[sd]; if (!c || c.kind === 'none') continue;
+    out.push(`<div class="${c.clear < c.need ? 'warn' : 'info'}">Ecke ${sd === 'left' ? 'links' : 'rechts'}: ${r0(c.clear)} mm Luft für ${c.kind === 'bed' ? 'die Bettfront' : 'die Tür'} an der Ecke (nötig ≥ ${c.need}).</div>`);
+  }
+  return out.join('') + `<div class="info">Die Passleiste hält die Front der Flanke vor der ${S.mat.doorT} mm vorstehenden Front der Hauptwand frei. 0 = Flanke direkt an den Korpus der Hauptwand geschraubt.</div>`;
 }
 
 function restButtons(k, free) {
@@ -408,7 +417,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=7').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=8').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

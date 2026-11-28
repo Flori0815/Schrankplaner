@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=7';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=7';
+import { INTERIOR } from './catalog.js?v=8';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=8';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
@@ -255,15 +255,46 @@ export function panZoom(svg, keep) {
     const [x, y] = pt(e), k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
     vb = [x - (x - vb[0]) * k, y - (y - vb[1]) * k, vb[2] * k, vb[3] * k]; apply();
   }, { passive: false });
-  let drag = null;
-  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, vb: vb.slice(), moved: false }; });
+  // Ziehen (1 Finger / Maus) und Pinch-Zoom (2 Finger)
+  let drag = null, pinch = null, moved = false;
+  const pts = new Map();
+  const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; };
+  const startDrag = p => { drag = { x: p.x, y: p.y, vb: vb.slice() }; };
+  svg.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { moved = false; startDrag({ x: e.clientX, y: e.clientY }); }
+    if (pts.size === 2) {
+      const t = two(), [mx, my] = pt({ clientX: t.cx, clientY: t.cy });
+      pinch = { d: t.d, vb: vb.slice(), mx, my }; drag = null; moved = true;
+      for (const id of pts.keys()) { try { svg.setPointerCapture(id); } catch (_) { /* ignore */ } }
+    }
+  });
   svg.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const t = two(); if (t.d < 5) return;
+      const k = pinch.d / t.d, v = pinch.vb;
+      vb = [pinch.mx - (pinch.mx - v[0]) * k, pinch.my - (pinch.my - v[1]) * k, v[2] * k, v[3] * k];
+      // gleichzeitig mit den Fingern verschieben
+      const r = svg.getBoundingClientRect(), sc = Math.max(vb[2] / r.width, vb[3] / r.height);
+      const [mx2, my2] = pt({ clientX: t.cx, clientY: t.cy });
+      vb[0] += pinch.mx - mx2; vb[1] += pinch.my - my2;
+      apply(); return;
+    }
     if (!drag) return;
     const r = svg.getBoundingClientRect(), sc = Math.max(vb[2] / r.width, vb[3] / r.height);
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; svg.setPointerCapture(e.pointerId); }
-    if (drag.moved) { vb = [drag.vb[0] - dx * sc, drag.vb[1] - dy * sc, vb[2], vb[3]]; apply(); }
+    if (!moved && Math.abs(dx) + Math.abs(dy) > 4) { moved = true; try { svg.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ } }
+    if (moved) { vb = [drag.vb[0] - dx * sc, drag.vb[1] - dy * sc, vb[2], vb[3]]; apply(); }
   });
-  svg.addEventListener('pointerup', () => { svg.dataset.dragged = drag && drag.moved ? '1' : ''; drag = null; });
+  const end = e => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size === 1) startDrag([...pts.values()][0]);
+    if (pts.size === 0) { svg.dataset.dragged = moved ? '1' : ''; drag = null; }
+  };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
   return { reset() { vb = base.slice(); apply(); } };
 }

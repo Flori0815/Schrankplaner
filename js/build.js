@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=7';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=8';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -403,11 +403,12 @@ function buildZone(s) {
     const widths = run.sections.map(sec => sectionWidth(s, sec));
     const total = widths.reduce((a, b) => a + b, 0);
     const free = len - total;
-    sc.dims[key] = { ua, ub, len, total, free };
+    sc.dims[key] = { ua, ub, len, total, free, startFill: 0, endFill: 0 };
     if (free < -0.5) warn(`${RUN_NAMES[key]}: ${Math.round(-free)} mm zu lang (verfügbar ${Math.round(len)} mm)`);
     let startFill = 0, endFill = 0;
     if (free > 0) {
       if (run.align === 'start') endFill = free; else if (run.align === 'end') startFill = free; else { startFill = free / 2; endFill = free / 2; }
+      sc.dims[key].startFill = startFill; sc.dims[key].endFill = endFill;
     }
     if (free > 250) warn(`${RUN_NAMES[key]}: Rest ${Math.round(free)} mm – Korpus ergänzen?`);
     const fillers = [];
@@ -419,8 +420,11 @@ function buildZone(s) {
       const label = labels[id] = `${key === 'back' ? 'H' : key === 'left' ? 'L' : 'R'}${i + 1} ${sectionLabel(s, sec)}`;
       const el = { id, kind: sec.type, label, view: key, u0, u1: u0 + Wd, sec, run: key, D };
       sc.elements.push(el);
+      if (!sc.dims[key].firstEl) sc.dims[key].firstEl = el;
+      sc.dims[key].lastEl = el;
+      el.frontKind = 'none';
       if (sec.type === 'filler') { fillers.push([u0, u0 + Wd, id]); return; }
-      if (sec.type === 'bed') { buildBed(fr, sec, u0, Wd, D, el); return; }
+      if (sec.type === 'bed') { el.frontKind = s.bed.cladding !== 'none' ? 'bed' : 'none'; buildBed(fr, sec, u0, Wd, D, el); return; }
       // Korpus
       frameUnder(fr, u0, Wd, D, id, [key]);
       const H = d.Htot - d.plinth;
@@ -458,6 +462,7 @@ function buildZone(s) {
         }
       }
       el.doorLayout = layout;
+      el.frontKind = layout.length ? 'door' : 'none';
       const hs = { L: [], R: [] };
       for (const dl of layout) hs[dl.hinge].push(...hingeZs(d.doorTop, d.doorH));
       drillSide(id, label, 'L', D, d.plinth, H, hs.L, true);
@@ -638,10 +643,25 @@ function buildZone(s) {
       const Dpass = s.runs[passRun].depth, Dother = s.runs[otherRun].depth;
       const frP = runFrame(s, passRun), frO = runFrame(s, otherRun);
       // Passleiste am anderen Lauf
-      {
+      if (C.filler > M.doorT + 0.5) {
         const ua = cornerU(s, otherRun, side, Dpass + M.doorT), ub = cornerU(s, otherRun, side, Dpass + C.filler);
         boxR(frO, Math.min(ua, ub), Math.max(ua, ub), 0, d.Htot - P.doorTopReveal, Dother, Dother + t, { mat: 'filler', color: style.color, elemId: id, cut: cut('Eck-Passleiste', t) });
         if (d.topMode === 'crown') boxR(frO, Math.min(ua, ub), Math.max(ua, ub), d.Htot, d.avail, Dother, Dother + M.crownT, { mat: 'crown', color: style.color, elemId: id, cut: cut('Zierleiste (je Wand durchgehend fertigen)', M.crownT) });
+      }
+      // Gehen die Fronten der anderen Zeile direkt an der Ecke auf? (Front der durchlaufenden Zeile steht doorT vor)
+      {
+        const atStart = otherRun === 'right' || (otherRun === 'back' && side === 'left');
+        const dm = sc.dims[otherRun], gapC = atStart ? dm.startFill : dm.endFill, ce = atStart ? dm.firstEl : dm.lastEl;
+        const reveal = (500 - P.doorW[50]) / 2;
+        const clear = C.filler + gapC + reveal - M.doorT;
+        const kind = ce ? ce.frontKind : 'none';
+        const need = kind === 'bed' ? 3 : 10 + (+M.handle || 0);
+        if (kind !== 'none' && clear < need) {
+          const minF = Math.ceil(need + M.doorT - reveal - gapC);
+          warn(`${nm}: ${kind === 'bed' ? 'Die Bettfront' : 'Die Tür'} von ${ce.label} direkt an der Ecke kann nicht öffnen – sie stößt an die ${M.doorT} mm vorstehende Front der ${RUN_NAMES[passRun]}. Eck-Passleiste mindestens ${minF} mm (jetzt ${C.filler}).`, ce.id);
+        }
+        sc.cornerClear = sc.cornerClear || {};
+        sc.cornerClear[side] = { clear, need, kind };
       }
       const blk0 = cornerU(s, passRun, side, 0), blk1 = cornerU(s, passRun, side, Dother + C.filler);
       sc.blocked.push({ view: passRun, u0: Math.min(blk0, blk1), u1: Math.max(blk0, blk1), label: 'verdeckt' });
@@ -673,7 +693,9 @@ function buildZone(s) {
         sc.buy.push({ group: 'Scharniere', name: 'hinge', art: 'hinge-main', qty: 1, hinge: true, main: true });
       }
       const inn = bl.reduce((a, x) => Math.min(a, x.u0), Infinity), out = bl.reduce((a, x) => Math.max(a, x.u1), -Infinity);
-      const bl0 = outerIsU1 ? u0 + 1 : out + 2 * e, bl1 = outerIsU1 ? inn - 2 * e : u0 + Wb - 1;
+      // ohne Passleiste steht die Flanke direkt am Korpus: Eckblende nur bis zur Frontebene der Flanke
+      const blStart = C.filler >= M.doorT ? 1 : Dother + M.doorT;
+      const bl0 = outerIsU1 ? u0 + blStart : out + 2 * e, bl1 = outerIsU1 ? inn - 2 * e : u0 + Wb - blStart;
       boxR(frP, bl0, bl1, d.doorBot, d.doorTop, Dpass, Dpass + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut(`${nm}: Eckblende`, t) });
       const lbl = `${nm} (Blindeck)`;
       sc.elements.push({ id, kind: 'cornerBlind', label: lbl, view: passRun, u0, u1: u0 + Wb, run: passRun, D: Dpass, inner });
