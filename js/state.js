@@ -56,7 +56,7 @@ export function defaultState() {
       open: 525,               // Öffnung L-Eck (wie PAX Eckanbauelement 52,5)
       blindOpen: 500,          // Öffnung Blindeck-Korpus (Altwert)
       blindOpenL: 500, blindOpenR: 500,  // Öffnung Blindeck je Seite (500 = 1 PAX-Tür)
-      filler: 50,              // Passleiste Ecke
+      filler: 25,              // Passleiste Ecke
       shelves: 4,              // Böden im Eckkorpus
     },
     runs: {
@@ -74,12 +74,16 @@ export function defaultState() {
       rost: '2x80',            // '2x80' | '1x160'
       rostH: 55, airGap: 12,
       frameT: 18, frameH: 180, frontT: 15,
-      mechClear: 25,           // seitlicher Platz für Beschlag
-      pivotH: 250,             // Unterkante Bett (ausgeklappt) über Boden
+      mechClear: 25,           // seitlicher Platz Zarge–Schrankseite (Lagerböcke)
+      axisAuto: true,          // Achse auf Höhe Unterkante Fronten
+      pivotH: 68,              // Achshöhe über Boden (wenn nicht automatisch)
+      axisInset: 38,           // Achse hinter Korpusvorderkante
+      rodD: 25,                // Rundstahl-Achse Ø
+      raise: 0,                // Lattenrost höher setzen (mehr Liegehöhe, mehr Tiefe)
       cabinetH: 2364,
       depthMode: 'min',
       cladding: 'pax',         // 'pax' = Bettfront aus PAX-Türen (50/25), 'none' = ohne
-      widthGrid: 250,          // Bettschrankbreite auf dieses Raster aufrunden (0 = minimal)        // 'min' = Zeilentiefe auf Bett-Minimum, 'run' = frei
+      widthGrid: 250,          // Bettschrankbreite auf dieses Raster aufrunden
       matKg: 28, rostKg: 9,
     },
     view: { frontMode: 'doors', cutZ: 1000 },

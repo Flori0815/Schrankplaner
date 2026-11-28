@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=8';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=9';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -74,7 +74,7 @@ export function frontLayout(s, u0, Wd, mode, n0) {
 // Mindesttiefe des Bettschranks: eingeklapptes Bett + Rückwand + Luft
 export function bedMinDepth(s) {
   const b = s.bed;
-  const inside = b.frontT + b.airGap + b.rostH + b.matH;
+  const inside = b.frontT + b.airGap + (+b.raise || 0) + b.rostH + b.matH;
   return Math.ceil((inside + s.mat.grooveInset + s.mat.backT + 10) / 5) * 5;
 }
 
@@ -485,80 +485,103 @@ function buildZone(s) {
   // ---------- Klappbett ----------
   function buildBed(fr, sec, u0, Wd, D, el) {
     const b = s.bed, bd = bedDims(s), id = sec.id;
-    const H = b.cabinetH - d.plinth;
-    frameUnder(fr, u0, Wd, D, id, [fr.key]);
-    const inner = carcass(fr, u0, Wd, D, d.plinth, H, id, 'Bettschrank');
+    const gi = M.grooveInset, bt = M.backT, g = M.grooveDepth;
+    const Hc = b.cabinetH;
+    const c = +b.axisInset, rr = +b.rodD / 2;
+    const za = b.axisAuto ? d.doorBot : +b.pivotH;      // Achshöhe über Boden
+    const da = D - c;                                    // Achse hinter Korpusvorderkante
+    const railH = 60;
+    // Bettschrank: Seiten bis zum Boden, kein Unterboden/Sockelrahmen (Schwenkbereich frei)
+    const o = { mat: 'mpx', elemId: id };
+    boxR(fr, u0, u0 + t, 0, Hc, 0, D, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideL' });
+    boxR(fr, u0 + Wd - t, u0 + Wd, 0, Hc, 0, D, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideR' });
+    boxR(fr, u0 + t, u0 + Wd - t, Hc - t, Hc, 0, D, { ...o, cut: cut('Bettschrank: Deckel', t) });
+    boxR(fr, u0 + t, u0 + Wd - t, 0, railH, gi + bt, gi + bt + t, { ...o, cut: cut('Bettschrank: Bodenleiste hinten', t) });
+    boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, railH - g + 1, Hc - t + g - 1, gi, gi + bt, { mat: 'back', elemId: id, cut: cut('Bettschrank: Rückwand (in Nut)', bt) });
+    const sb1 = za - 15;
+    if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - 30 - t, da - 30, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
+    const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
     el.inner = inner;
+    // Stahlachse (fest in den Seitenwänden, Sacklöcher 12 mm)
+    const rodL = Wd - 2 * t + 24;
+    boxR(fr, u0 + t - 12, u0 + Wd - t + 12, za - rr, za + rr, da - rr, da + rr, { mat: 'steel', kind: 'rod', elemId: id });
+    // Bett in Achskoordinaten: Y zur Wand (geschlossen) bzw. nach oben (offen), Z entlang Bett
     const clad = b.cladding !== 'none';
-    const off = clad ? M.doorT : 0;          // Verkleidung vor der Bodenplatte
-    const uc = u0 + Wd / 2, hp = b.pivotH, dp = D + off;
-    const y0 = off;                           // Rückseite Verkleidung = Außenseite Bodenplatte
-    const yr = y0 + b.frontT + b.airGap;      // UK Lattenrost
-    const ytop = yr + b.rostH + b.matH;       // OK Matratze
+    const yc0 = -(c + (clad ? M.doorT : 0));             // Außenseite Front
+    const yf1 = -c + b.frontT;                           // Innenseite Bodenplatte
+    const yr = yf1 + b.airGap + (+b.raise || 0);         // UK Lattenrost
+    const ytop = yr + b.rostH + b.matH;                  // OK Matratze
+    const Z0 = rr + 3;                                   // Rahmen beginnt über der Achse
     const parts = [];
-    const P_ = (X0, X1, Y0, Y1, Z0, Z1, mat, cutName, T, extra = {}) => parts.push({ X0, X1, Y0, Y1, Z0, Z1, mat, cut: cutName ? cut(cutName, T) : null, ...extra });
-    const hw = bd.foW / 2, ft = b.frameT, zt = y0 + b.frontT;
-    P_(-hw, hw, y0, zt, 0, bd.foL, 'bedfront', 'Klappbett: Bodenplatte', b.frontT);
-    P_(-hw, -hw + ft, zt, zt + b.frameH, 0, bd.foL, 'mpx', 'Klappbett: Seitenzarge', ft);
-    P_(hw - ft, hw, zt, zt + b.frameH, 0, bd.foL, 'mpx', 'Klappbett: Seitenzarge', ft);
-    P_(-hw + ft, hw - ft, zt, zt + b.frameH, 0, ft, 'mpx', 'Klappbett: Kopfzarge', ft);
-    P_(-hw + ft, hw - ft, zt, zt + b.frameH, bd.foL - ft, bd.foL, 'mpx', 'Klappbett: Fußzarge', ft);
-    P_(-hw + ft, -hw + ft + 24, zt, yr, ft, bd.foL - ft, 'frame', null);
-    P_(hw - ft - 24, hw - ft, zt, yr, ft, bd.foL - ft, 'frame', null);
+    const P_ = (X0, X1, Y0, Y1, Za, Zb, mat, cutName, T, extra = {}) => parts.push({ X0, X1, Y0, Y1, Z0: Za, Z1: Zb, mat, cut: cutName ? cut(cutName, T) : null, ...extra });
+    const hw = bd.foW / 2, ft = b.frameT, zH = b.frameH + (+b.raise || 0), L = bd.foL;
+    if (-c + rr + 8 > 0 || yf1 > -rr - 8) warn('Klappbett: Achse liegt zu nah an der Bodenplatte – Achsabstand vergrößern', id);
+    P_(-hw, hw, -c, yf1, 0, Z0 + L, 'bedfront', 'Klappbett: Bodenplatte', b.frontT);
+    P_(-hw, -hw + ft, yf1, yf1 + zH, Z0, Z0 + L, 'mpx', 'Klappbett: Seitenzarge', ft);
+    P_(hw - ft, hw, yf1, yf1 + zH, Z0, Z0 + L, 'mpx', 'Klappbett: Seitenzarge', ft);
+    P_(-hw + ft, hw - ft, yf1, yf1 + zH, Z0, Z0 + ft, 'mpx', 'Klappbett: Kopfzarge', ft);
+    P_(-hw + ft, hw - ft, yf1, yf1 + zH, Z0 + L - ft, Z0 + L, 'mpx', 'Klappbett: Fußzarge', ft);
+    P_(-hw + ft, -hw + ft + 24, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
+    P_(hw - ft - 24, hw - ft, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
     const iw = bd.fiW, x0 = -iw / 2;
     if (b.rost === '2x80') {
-      P_(-20, 20, zt, yr, ft, bd.foL - ft, 'frame', null);
-      P_(x0 + 2, -2, yr, yr + b.rostH, ft + 2, bd.foL - ft - 2, 'rost', null);
-      P_(2, -x0 - 2, yr, yr + b.rostH, ft + 2, bd.foL - ft - 2, 'rost', null);
-    } else P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, ft + 2, bd.foL - ft - 2, 'rost', null);
-    P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, ft + b.clear, bd.foL - ft - b.clear, 'mattress', null);
-    // Frontverkleidung im Türraster (am Bett befestigt) + feste Sockelblende darunter
+      P_(-20, 20, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
+      P_(x0 + 2, -2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+      P_(2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+    } else P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+    P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, Z0 + ft + b.clear, Z0 + L - ft - b.clear, 'mattress', null);
+    // Lagerböcke an den Seitenzargen (Gleitlagerbuchse auf der Achse)
+    const blkT = Math.max(12, Math.min(22, bd.mechActual - 4));
+    for (const sg of [-1, 1]) {
+      const xa = sg < 0 ? -hw - blkT : hw, xb = sg < 0 ? -hw : hw + blkT;
+      P_(xa, xb, yf1, rr + 30, -(rr + 12), Z0 + 90, 'mpx', 'Klappbett: Lagerbock (Buche/Multiplex, Buchse Ø' + b.rodD + ')', blkT);
+    }
+    // Fronten: PAX-Türen in Originalhöhe, am Bett befestigt
     let cladVol = 0;
     if (clad) {
       const lay = frontLayout(s, u0, Wd, 'pax', 0);
       if (!onDoorGrid(Wd)) warn('Klappbett: Schrankbreite nicht im Türraster – Bettfront deckt nicht sauber ab', id);
-      const zc0 = M.edgeGap, zc1 = d.doorTop - hp;
+      const zc0 = d.doorBot - za, zc1 = d.doorTop - za;
       for (const f of lay.fronts) {
-        P_(f.u0 - uc, f.u1 - uc, 0, off, zc0, zc1, 'clad', null, 0, { color: style.color, profile: styleProfile(s) });
-        cladVol += f.w * off * (zc1 - zc0) / 1e9;
+        P_(f.u0 - uc(), f.u1 - uc(), yc0, -c, zc0, zc1, 'clad', null, 0, { color: style.color, profile: styleProfile(s) });
+        cladVol += f.w * M.doorT * (zc1 - zc0) / 1e9;
         const nom = Math.abs(f.w - P.doorW[25]) < 2 ? 25 : 50;
-        const pax = true;
-        sc.buy.push({ group: 'Klappbett', name: pax ? `Bettfront: ${style.name} Tür ${nom}×229 auf ${Math.round(zc1 - zc0)} mm kürzen (Abschnitt für Sockelblende nutzen)` : `Bettfront Sonderfront ${Math.round(f.w)}×${Math.round(zc1 - zc0)}`, art: pax ? (style.art[`${nom}x229`] || '–') : '', qty: 1 });
+        sc.buy.push({ group: 'Klappbett', name: `Bettfront: ${style.name} Tür ${nom}×${d.sizeKey} cm (Originalhöhe, fest auf Bodenplatte)`, art: style.art[`${nom}x${d.sizeKey}`] || '–', qty: 1 });
       }
-      const lb1 = hp - M.edgeGap;
-      if (lb1 - d.doorBot > 20) {
-        const f0 = lay.fronts[0].u0, f1 = lay.fronts[lay.fronts.length - 1].u1;
-        boxR(fr, f0, f1, d.doorBot, lb1, D, D + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut('Bettschrank: Sockelblende unter Bettfront (fest)', M.doorT) });
-      } else warn('Klappbett: Drehpunkt zu niedrig für Sockelblende unter der Bettfront', id);
       el.bedFronts = lay.fronts.map(f => f.w);
+      if (za > d.doorBot + 0.5) warn(`Klappbett: Achse ${Math.round(za - d.doorBot)} mm über Unterkante Fronten – der Frontteil unter der Achse schwenkt in den Korpus (Seiten vorn unten ausklinken)`, id);
     }
-    // Fuß (nur offen sichtbar)
-    const legs = [[-hw + 40, -hw + 80], [hw - 80, hw - 40]];
-    sc.beds.push({ id, run: fr.key, frame: fr, uc, hp, dp, parts, legs, foL: bd.foL, label: el.label });
-    // Geschlossene Lage als Boxen (2D, Zuschnitt)
-    for (const p of parts) {
-      boxR(fr, uc + p.X0, uc + p.X1, hp + p.Z0, hp + p.Z1, dp - p.Y1, dp - p.Y0, { mat: p.mat, color: p.color, profile: p.profile, elemId: id, cut: p.cut, bedPart: true });
-    }
-    sc.buy.push({ group: 'Holz', name: `Auflageleiste 24×${Math.round(yr - zt)} mm, Länge ${Math.round(bd.foL - 2 * ft)} mm`, art: '', qty: b.rost === '2x80' ? 3 : 2 });
+    function uc() { return u0 + Wd / 2; }
+    const ucv = uc();
+    const legY0 = -za, legY1 = yc0;
+    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: Z0 + L - 60, foL: Z0 + L, label: el.label, rodR: rr });
+    for (const p of parts) boxR(fr, ucv + p.X0, ucv + p.X1, za + p.Z0, za + p.Z1, da - p.Y1, da - p.Y0, { mat: p.mat, color: p.color, profile: p.profile, elemId: id, cut: p.cut, bedPart: true });
+    sc.buy.push({ group: 'Holz', name: `Auflageleiste 24×${Math.round(yr - yf1)} mm, Länge ${Math.round(L - 2 * ft)} mm`, art: '', qty: b.rost === '2x80' ? 3 : 2 });
     // Prüfungen
-    const closedDepth = ytop - off;
-    const freeD = D - inner.d0;
-    if (closedDepth + 10 > freeD) warn(`Klappbett: eingeklappt ${Math.round(closedDepth)} mm tief, nur ${Math.round(freeD)} mm frei`, id);
-    if (hp + bd.foL + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(hp + bd.foL)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
-    if (hp < inner.z0 + 10) warn('Klappbett: Drehpunkt liegt unter dem Schrankboden', id);
-    if (bd.mechActual < b.mechClear - 0.5) warn('Klappbett: zu wenig seitlicher Platz für den Beschlag', id);
+    const freeD = da - inner.d0;
+    if (ytop + 10 > freeD) warn(`Klappbett: eingeklappt ${Math.round(ytop + c)} mm tief ab Vorderkante, nur ${Math.round(D - inner.d0)} mm frei`, id);
+    if (za + Z0 + L + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(za + Z0 + L)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
+    let maxR = 0;
+    for (const p of parts) if (p.Y1 > 0) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) if (Y > 0) maxR = Math.max(maxR, Math.hypot(Y, Z));
+    if (za + maxR + 3 > inner.z1) warn(`Klappbett: beim Schwenken steigt das Bett bis ${Math.round(za + maxR)} mm – stößt an den Deckel (${Math.round(inner.z1)})`, id);
+    const floorGap = za + yc0;
+    if (floorGap < 3) warn(`Klappbett: ausgeklappt nur ${Math.round(floorGap)} mm über dem Boden – Achse höher oder näher an die Vorderkante`, id);
+    if (bd.mechActual < blkT + 3) warn('Klappbett: zu wenig seitlicher Platz für die Lagerböcke', id);
     // Gewicht
     const vol = parts.filter(p => p.cut).reduce((a, p) => a + (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0), 0) / 1e9;
     const nR = b.rost === '2x80' ? 2 : 1;
+    const rodKg = Math.PI * rr * rr * rodL * 7.85e-6;
     const kg = vol * M.density + cladVol * 650 + b.matKg + nR * b.rostKg;
-    el.bed = { kg, lieH: hp + ytop, closedDepth, openReach: dp + bd.foL, height: hp + bd.foL, foW: bd.foW, foL: bd.foL, mech: bd.mechActual };
-    sc.buy.push({ group: 'Klappbett', name: `Klappbett-Beschlag vertikal (Gasdruckfedern), Bettgewicht ca. ${Math.round(kg)} kg, Breite ${b.matW / 10} cm`, art: '', qty: 1 });
-    if (bd.mechActual > b.mechClear + 5) sc.buy.push({ group: 'Holz', name: `Distanzleiste für Beschlag, ${Math.round(bd.mechActual - b.mechClear)} mm stark (je Seite)`, art: '', qty: 2 });
+    el.bed = { kg, rodKg, rodL, lieH: za + ytop, closedDepth: ytop + c, openReach: da + Z0 + L, height: za + Z0 + L, foW: bd.foW, foL: L, mech: bd.mechActual, axisZ: za, axisD: c, floorGap };
+    sc.buy.push({ group: 'Klappbett', name: `Rundstahl blank (massiv) Ø${b.rodD} mm, Länge ${Math.round(rodL)} mm (Achse, je 12 mm in Sacklöchern der Seitenwände) – ca. ${rodKg.toFixed(1)} kg`, art: '', qty: 1 });
+    sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
+    sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
+    sc.buy.push({ group: 'Klappbett', name: `Gasdruckfedern-Paar als Hubhilfe (Bettgewicht ca. ${Math.round(kg)} kg, Anlenkung an Seitenwand/Zarge)`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
-    sc.buy.push({ group: 'Klappbett', name: `Klappfuß für Schrankbett (Paar), Höhe ca. ${hp} mm`, art: '', qty: 1 });
+    sc.buy.push({ group: 'Klappbett', name: `Fuß/Gleiter am Fußende, Höhe ${Math.max(0, Math.round(floorGap))} mm`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: 'Matratzenhaltegurte (Paar)', art: '', qty: 1 });
-    topPart(fr, u0, Wd, D, b.cabinetH, id, 'Bettschrank', null);
+    topPart(fr, u0, Wd, D, Hc, id, 'Bettschrank', null);
   }
 
   // ---------- Ecken ----------

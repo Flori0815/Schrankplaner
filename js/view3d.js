@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=8';
-import { CAT, catOf } from './sections.js?v=8';
+import { MAT, profileParts } from './svg2d.js?v=9';
+import { CAT, catOf } from './sections.js?v=9';
 
 export class View3D {
   constructor(el, onPick) {
@@ -101,6 +101,13 @@ export class View3D {
     for (const b of sc.boxes) {
       if (b.bedPart) continue;
       const sx = b.max[0] - b.min[0], sy = b.max[2] - b.min[2], sz = b.max[1] - b.min[1];
+      if (b.kind === 'rod') {   // Stahlachse als Zylinder
+        const alongX = sx > sz, len = alongX ? sx : sz, rad = sy / 2;
+        const cy = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, len, 24), this.steelMat || (this.steelMat = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: 0.85, roughness: 0.35 })));
+        if (alongX) cy.rotation.z = Math.PI / 2; else cy.rotation.x = Math.PI / 2;
+        cy.position.set(b.min[0] + sx / 2, b.min[2] + sy / 2, b.min[1] + sz / 2); cy.userData.elemId = b.elemId;
+        this.root.add(cy); continue;
+      }
       const color = this.catColors ? CAT[catOf(b)].c : (b.color || (MAT[b.mat] || MAT.mpx)[0]);
       const m = this.boxMesh(sx, sy, sz, color, b.elemId, b.mat !== 'item');
       m.position.set(b.min[0] + sx / 2, b.min[2] + sy / 2, b.min[1] + sz / 2);
@@ -150,9 +157,10 @@ export class View3D {
         }
       }
       const legs = new THREE.Group();
+      const lh = Math.max(1, bed.legY1 - bed.legY0);
       for (const [x0, x1] of bed.legs) {
-        const m = this.boxMesh(x1 - x0, bed.hp, 40, '#8f8f8f', bed.id);
-        m.position.set((x0 + x1) / 2, -bed.hp / 2, bed.foL - 80); legs.add(m);
+        const m = this.boxMesh(x1 - x0, lh, 40, '#8f8f8f', bed.id);
+        m.position.set((x0 + x1) / 2, (bed.legY0 + bed.legY1) / 2, bed.legZ); legs.add(m);
       }
       piv.add(legs); piv.userData.legs = legs;
       grp.add(piv); this.root.add(grp); this.beds.push(piv);
