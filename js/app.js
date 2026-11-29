@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=34';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=34';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=34';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=34';
-import { renderSection, sectionRange } from './sections.js?v=34';
-import { liftEval } from './bedphys.js?v=34';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=34';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=34';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=35';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=35';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=35';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=35';
+import { renderSection, sectionRange } from './sections.js?v=35';
+import { liftEval } from './bedphys.js?v=35';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=35';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=35';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -171,11 +171,12 @@ function liftFields() {
   return `<b class="info">Seile auf Rolladenwelle mit Rohrmotor</b>
     ${num('Sockel-/Podesthöhe (alle Korpusse)', 'plinthH', 5)}
     ${selF('Rolladenwelle liegt', 'bed.lift.mount', [['above', 'über dem Korpus (hinter der Zierleiste)'], ['inside', 'im Bettschrank ganz oben']])}
-    ${selF('Motor', 'bed.lift.model', [['auto', `automatisch (${R.autoModel || 'keiner reicht'})`], ...Object.entries(ROLLER_MOTORS).map(([k, m]) => [k, `${k} – ${m.Nm} Nm, ${m.shaft}, ${m.price.toFixed(2)} €`]), ['custom', 'eigener Motor (Werte unten)']])}
+    ${selF('Motor', 'bed.lift.model', [['auto', `automatisch (${R.autoModel || 'keiner reicht'})`], ...Object.entries(ROLLER_MOTORS).map(([k, m]) => [k, `${k} – ${m.Nm} Nm, ${m.rpm} U/min, ${m.price.toFixed(2)} €`]), ['custom', 'eigener Motor (Werte unten)']])}
     ${L.model === 'custom' ? `${num('eigener Motor: Drehmoment (Nm)', 'bed.lift.customNm', 5)}${num('Drehzahl (U/min)', 'bed.lift.customRpm', 1)}${num('Endschalterbereich (U)', 'bed.lift.customTurns', 1)}` : ''}
     ${num('Sicherheitsfaktor Drehmoment', 'bed.lift.safety', 0.05)}${num('Seil Ø', 'bed.lift.ropeD', 1)}
     ${num('Wirkungsgrad je Umlenkrolle', 'bed.lift.eta', 0.01)}${num('Wirkungsgrad Wellenlager', 'bed.lift.etaB', 0.01)}
     ${num('Seilweg je Grad geschlossen mind. (mm/°) – zum Zuziehen/Verriegeln', 'bed.lift.minRate', 0.5)}
+    ${num('Anschlag Bett: max. Überstand über die Zarge (Ausleger, mm)', 'bed.lift.bOver', 10)}
     ${chk('Seilanschläge automatisch optimieren', 'bed.lift.auto')}
     ${L.auto === false ? `<b class="info">Anschlag am Bettrahmen (Zarge außen)</b>${num('über Innenseite Bodenplatte (mm)', 'bed.lift.bY', 5)}${num('ab Achse entlang Bett (mm)', 'bed.lift.bZ', 10)}
     <b class="info">Umlenkpunkt am Korpus (Seitenwand innen / Welle)</b>${num('hinter Korpusvorderkante (mm)', 'bed.lift.pD', 5)}${num('über Boden (mm)', 'bed.lift.pZ', 10)}`
@@ -185,7 +186,7 @@ function liftFields() {
     ${rateChart(B.curve, ang, R.minRateReq)}
     <div class="info">Seilweg je Grad Bettwinkel = wirksamer Hebel des Seils. Geschlossen (blaues Feld 0–5°) muss er groß genug sein, damit das Bett sicher zugezogen und verriegelt werden kann.</div>
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
-    <span>Anschlag Bett</span><b>${R.disp.bY} mm über Bodenplatte, ${R.disp.bZ} mm ab Achse</b>
+    <span>Anschlag Bett</span><b>${R.disp.bY} mm über Bodenplatte${R.disp.over > 0 ? ` (Ausleger ${R.disp.over} mm über der Zarge)` : ''}, ${R.disp.bZ} mm ab Achse</b>
     <span>Umlenkpunkt Korpus</span><b>${R.disp.pD} mm hinter VK, ${R.disp.pZ} mm über Boden${R.m ? ' (Rolle)' : ' (direkt auf die Welle)'}</b>
     <span>bei ${Math.round(ang)}°</span><b>${handText(now)}</b>
     <span>Drehmoment max. / mit Sicherheit</span><b class="${!R.mot || R.mot.Nm < need ? 'warn' : ''}">${R.maxM.toFixed(1)} / ${need.toFixed(1)} Nm${R.mot ? ` (Motor ${R.mot.Nm} Nm)` : ''}</b>
@@ -611,7 +612,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=34').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=35').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
