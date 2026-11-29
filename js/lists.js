@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES } from './catalog.js?v=17';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=18';
 
 const r = v => Math.round(v);
 
@@ -68,7 +68,11 @@ export function shopList(sc, s, fplan, splan) {
     const isDoor = row.door || (row.group === 'Fronten' && /Tür/.test(row.name)) || /^Bettfront/.test(row.name);
     if (isDoor) { row.unit = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
     else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontpreis enthalten'; row.fixed = true; }
-    else { const k = priceKey(row); row.pkey = k; row.unit = items[k] !== undefined && items[k] !== '' ? +items[k] : null; }
+    else {
+      const k = priceKey(row); row.pkey = k;
+      if (items[k] !== undefined && items[k] !== '') { row.unit = +items[k]; row.note = (row.note ? row.note + ' · ' : '') + 'eigener Preis'; }
+      else { const dp = defaultPrice(row); row.unit = dp ? dp.price : null; if (dp) { row.note = (row.note ? row.note + ' · ' : '') + dp.src; row.defaultPrice = true; } }
+    }
     row.sum = row.unit !== null && row.unit !== undefined ? row.unit * row.qty : null;
   }
   const order = ['Fronten', 'Scharniere', 'Platten', 'KOMPLEMENT Inneneinrichtung', 'Klappbett', 'Beschläge', 'Holz'];

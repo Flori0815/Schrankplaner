@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=17';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=17';
+import { INTERIOR } from './catalog.js?v=18';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=18';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
