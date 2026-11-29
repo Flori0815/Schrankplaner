@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 5,
+    version: 6,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -58,6 +58,7 @@ export function defaultState() {
       blindOpenL: 500, blindOpenR: 500,  // Öffnung Blindeck je Seite (500 = 1 PAX-Tür)
       filler: 30,              // Passleiste Ecke (0 = Flanke direkt an den Korpus geschraubt)
       shelves: 4,              // Böden im Eckkorpus
+      fillerL: 30, fillerR: 30, openL: 525, openR: 525, shelvesL: 4, shelvesR: 4,   // je Ecke
     },
     runs: {
       left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, endCladding: true, sections: [] },
@@ -81,7 +82,8 @@ export function defaultState() {
       rodD: 25,                // Rundstahl-Achse Ø
       raise: 0,                // Lattenrost höher setzen (mehr Liegehöhe, mehr Tiefe)
       sideGap: 5,              // Spalt Bettfront – Schrankseite (Front schwenkt zwischen den Seiten)
-      sideFlush: true,         // Seiten bis zur Frontebene vorziehen
+      flushCorner: true,       // Seitenwand zur Ecke bis zur Frontebene vorziehen
+      flushEnd: true,          // Seitenwand am freien Ende bis zur Frontebene vorziehen
       cabinetH: 2364,
       depthMode: 'min',
       cladding: 'pax',         // 'pax' = Bettfront aus PAX-Türen (50/25), 'none' = ohne
@@ -103,7 +105,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -116,6 +118,13 @@ export function migrate(s) {
     // Bett: Fronten schwenken zwischen den Seiten, Bettschrank direkt an die Hauptwand geschraubt
     s.version = 5;
     if (s.corners) s.corners.filler = 0;
+  }
+  if (s.version === 5) {
+    // Eckwerte je Seite, Bettschrank-Seiten je Seite
+    s.version = 6;
+    const c = s.corners || {};
+    for (const k of ['filler', 'open', 'shelves']) { if (c[k] !== undefined) { c[k + 'L'] = c[k]; c[k + 'R'] = c[k]; } }
+    if (s.bed) { const f = s.bed.sideFlush !== false; s.bed.flushCorner = f; s.bed.flushEnd = f; delete s.bed.sideFlush; }
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {

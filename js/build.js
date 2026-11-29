@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=14';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=15';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -119,7 +119,7 @@ const toW = (fr, u, d) => [fr.P0[0] + fr.eu[0] * u + fr.n[0] * d, fr.P0[1] + fr.
 
 // Eck-Ausdehnung entlang Hauptwand / Flanke
 export function cornerExt(s, side) {
-  const C = s.corners, type = C[side];
+  const C = cornerCfg(s, side), type = C.type;
   const Db = s.runs.back.depth, Df = s.runs[side].depth;
   switch (type) {
     case 'L': return { back: Df + C.open, flank: Db + C.open };
@@ -130,6 +130,13 @@ export function cornerExt(s, side) {
 }
 
 export const onDoorGrid = Wd => Wd >= 249 && Math.abs(Wd / 250 - Math.round(Wd / 250)) * 250 < 1.5;
+
+// Eck-Einstellungen je Seite (Fallback auf gemeinsame Altwerte)
+export function cornerCfg(s, side) {
+  const c = s.corners, k = side === 'left' ? 'L' : 'R';
+  const pick = key => (c[key + k] !== undefined && c[key + k] !== '' ? +c[key + k] : +c[key]);
+  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen') };
+}
 
 export const blindOpen = (s, side) => +(s.corners[side === 'left' ? 'blindOpenL' : 'blindOpenR'] ?? s.corners.blindOpen);
 
@@ -185,7 +192,8 @@ export function normalize(s) {
     const max = +R.maxDepth || 580;
     R.depth = max;
     const [a, b] = runRange(zoneState(s), 'back');
-    const mid = b - a;
+    const gapSum = s.runs.back.sections.reduce((t, x) => t + Math.max(0, +x.gap || 0), 0);
+    const mid = b - a - gapSum;                      // eingestellte Abstände zählen nicht zum Raster
     let dep = max - (Math.ceil(mid / 500 - 1e-6) * 500 - mid);
     if (dep < 300) dep = max - (Math.ceil(mid / 250 - 1e-6) * 250 - mid);
     R.depth = Math.round(dep * 10) / 10;
@@ -556,7 +564,8 @@ function buildZone(s) {
     const [ua, ub] = runRange(s, key);
     const len = ub - ua;
     const widths = run.sections.map(sec => sectionWidth(s, sec));
-    const total = widths.reduce((a, b) => a + b, 0);
+    const gaps = run.sections.map(sec => Math.max(0, +sec.gap || 0));   // Abstand vor dem Element
+    const total = widths.reduce((a, b) => a + b, 0) + gaps.reduce((a, b) => a + b, 0);
     const free = len - total;
     sc.dims[key] = { ua, ub, len, total, free, startFill: 0, endFill: 0 };
     if (free < -0.5) warn(`${RUN_NAMES[key]}: ${Math.round(-free)} mm zu lang (verfügbar ${Math.round(len)} mm)`);
@@ -570,6 +579,7 @@ function buildZone(s) {
     let u = ua;
     if (startFill > 0.5) { if (run.autoFiller) fillers.push([u, u + startFill]); u += startFill; }
     run.sections.forEach((sec, i) => {
+      u += gaps[i];
       const Wd = widths[i], u0 = u; u += Wd;
       const id = sec.id;
       const label = labels[id] = `${key === 'back' ? 'H' : key === 'left' ? 'L' : 'R'}${i + 1} ${sectionLabel(s, sec)}`;
@@ -649,9 +659,12 @@ function buildZone(s) {
     // Bettschrank: Seiten bis zum Boden, kein Unterboden/Sockelrahmen (Schwenkbereich frei)
     const o = { mat: 'mpx', elemId: id };
     // Seiten neben den Fronten, bis zur Frontebene vorgezogen (Fronten schwenken zwischen den Seiten)
-    const Ds = D + (b.cladding !== 'none' && b.sideFlush !== false ? M.doorT : 0);
-    boxR(fr, u0, u0 + t, 0, Hc, 0, Ds, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideL' });
-    boxR(fr, u0 + Wd - t, u0 + Wd, 0, Hc, 0, Ds, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideR' });
+    // Seite zur Ecke / Seite am freien Ende getrennt steuerbar
+    const cornerAtStart = fr.key === 'right' || (fr.key === 'back' && el.u0 < 1);
+    const flushStart = cornerAtStart ? b.flushCorner : b.flushEnd, flushEnd = cornerAtStart ? b.flushEnd : b.flushCorner;
+    const Dl = D + (b.cladding !== 'none' && flushStart !== false ? M.doorT : 0), Dr = D + (b.cladding !== 'none' && flushEnd !== false ? M.doorT : 0);
+    boxR(fr, u0, u0 + t, 0, Hc, 0, Dl, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideL' });
+    boxR(fr, u0 + Wd - t, u0 + Wd, 0, Hc, 0, Dr, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideR' });
     boxR(fr, u0 + t, u0 + Wd - t, Hc - t, Hc, 0, D, { ...o, cut: cut('Bettschrank: Deckel', t) });
     boxR(fr, u0 + t, u0 + Wd - t, 0, railH, gi + bt, gi + bt + t, { ...o, cut: cut('Bettschrank: Bodenleiste hinten', t) });
     boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, railH - g + 1, Hc - t + g - 1, gi, gi + bt, { mat: 'back', elemId: id, cut: cut('Bettschrank: Rückwand (in Nut)', bt) });
@@ -745,7 +758,7 @@ function buildZone(s) {
   // ---------- Ecken ----------
   for (const side of ['left', 'right']) {
     const type = s.corners[side];
-    const C = s.corners, Db = s.runs.back.depth, Df = s.runs[side].depth;
+    const C = cornerCfg(s, side), Db = s.runs.back.depth, Df = s.runs[side].depth;
     const fk = side;            // Flanken-Lauf
     const ext = cornerExt(s, side);
     const id = `corner_${side}`;
