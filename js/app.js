@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=23';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=23';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=23';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=23';
-import { renderSection, sectionRange } from './sections.js?v=23';
-import { evalBed } from './bedphys.js?v=23';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=23';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=23';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=24';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=24';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=24';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=24';
+import { renderSection, sectionRange } from './sections.js?v=24';
+import { evalBed } from './bedphys.js?v=24';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=24';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=24';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -370,11 +370,42 @@ function renderLists() {
 function renderAll(rebuild = true) {
   if (rebuild) { normalize(S); sc = buildScene(S); drills = drillData(sc, S); fplan = frontPlan(S, sc); splan = sheetPlan(S, sc); saveLocal(S); }
   renderSide(); renderInspector(); renderToolbar(); renderView();
+  restoreAnchor();
+}
+
+// ---- Bedienposition halten: das bediente Feld bleibt nach dem Neuaufbau an derselben Bildschirmstelle ----
+let anchor = null;
+function anchorSel(el) {
+  const ds = el.dataset, q = v => `"${String(v).replace(/["\\]/g, '\\$&')}"`;
+  if (ds.path) return `[data-path=${q(ds.path)}]`;
+  if (ds.price !== undefined) return `[data-price=${q(ds.price)}]`;
+  if (ds.act) { let s = `[data-act=${q(ds.act)}]`; for (const k of ['id', 'run', 'type', 'size', 'p', 'j', 'dn', 'side', 'step', 'm', 'what']) if (ds[k] !== undefined) s += `[data-${k}=${q(ds[k])}]`; return s; }
+  if (el.id) return '#' + el.id;
+  return null;
+}
+function setAnchor(el) {
+  if (!el || !el.getBoundingClientRect) return;
+  const box = el.closest('#side') ? 'side' : el.closest('#insp') ? 'insp' : null;
+  const sel = box && anchorSel(el);
+  anchor = sel ? { box, sel, top: el.getBoundingClientRect().top, focus: document.activeElement === el && el.matches('input, select') } : null;
+}
+function restoreAnchor() {
+  if (!anchor) return;
+  const a = anchor; anchor = null;
+  const box = document.getElementById(a.box), el = box && box.querySelector(a.sel);
+  if (!el) return;
+  const d = el.getBoundingClientRect().top - a.top;
+  if (Math.abs(d) > 0.5) {
+    if (box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY !== 'visible') box.scrollTop += d;
+    else window.scrollBy(0, d);
+  }
+  if (a.focus) { try { el.focus({ preventScroll: true }); } catch (_) { /* ignore */ } }
 }
 
 // ---------------- Ereignisse ----------------
 function onChange(e) {
   const t = e.target;
+  setAnchor(t);
   if (t.id === 'drillsel') { drillSel = +t.value; renderView(); return; }
   if (t.id === 'secel') { sel = t.value; renderAll(false); return; }
   if (t.id === 'bedang') { setBedAngle(+t.value, true); return; }
@@ -449,6 +480,7 @@ document.addEventListener('click', e => {
     document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
     renderToolbar(); renderView(); return;
   }
+  setAnchor(b);
   const a = b.dataset.act, id = b.dataset.id;
   const f = id ? findSec(id) : null;
   switch (a) {
@@ -541,7 +573,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=23').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=24').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
