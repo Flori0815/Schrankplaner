@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=18';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=18';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=18';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=18';
-import { renderSection, sectionRange } from './sections.js?v=18';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=18';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=18';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=19';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=19';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=19';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=19';
+import { renderSection, sectionRange } from './sections.js?v=19';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=19';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=19';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -132,7 +132,7 @@ function bedFields() {
   return `${selF('Bettfront', 'bed.cladding', [['pax', 'PAX-Türen (50/25) in der Höhe gekürzt'], ['none', 'ohne Verkleidung']])}
     ${num('Spalt Front – Schrankseite', 'bed.sideGap', 0.5)}${chk('Seite zur Ecke bis Frontebene vorziehen', 'bed.flushCorner')}${chk('Seite am freien Ende bis Frontebene vorziehen', 'bed.flushEnd')}
     ${selF('Tiefe Bettzeile', 'bed.depthMode', [['min', `minimal für Bett (${bedMinDepth(S)} mm)`], ['run', 'frei (Zeilentiefe)']])}${num('Matratze Breite', 'bed.matW')}${num('Matratze Länge', 'bed.matL')}${num('Matratze Höhe', 'bed.matH')}${num('Luft um Matratze', 'bed.clear')}
-    ${selF('Lattenrost', 'bed.rost', [['2x80', '2 × 80×200 (mit Mittelauflage)'], ['1x160', '1 × 160×200']])}
+    ${selF('Lattenrost', 'bed.rost', [['1x160', '1 × 160×200 (IKEA LURÖY)'], ['2x80', '2 × 80×200 (mit Mittelauflage)']])}${S.bed.rost === '1x160' ? chk('Mittelbalken SKORVA unter dem Rost', 'bed.midBeam') : ''}
     ${num('Lattenrost Höhe', 'bed.rostH')}${num('Luftspalt unter Rost', 'bed.airGap')}
     ${num('Rahmen Multiplex', 'bed.frameT')}${num('Zargenhöhe', 'bed.frameH')}${num('Bodenplatte/Front', 'bed.frontT')}
     ${num('Platz Zarge–Schrankseite (Lagerbock)', 'bed.mechClear')}${num('Bettschrank OK', 'bed.cabinetH')}
@@ -474,7 +474,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=18').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=19').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

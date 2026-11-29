@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=18';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=19';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -82,9 +82,13 @@ export function frontLayout(s, u0, Wd, mode, n0) {
 }
 
 // Mindesttiefe des Bettschranks: eingeklapptes Bett + Rückwand + Luft
+// Mittelbalken unter einem 160er-Rost (IKEA SKORVA: 70 breit, 60 hoch, Länge 1390–2030)
+export const SKORVA = { w: 70, h: 60, min: 1390, max: 2030 };
+export function bedAirGap(b) { return b.rost === '1x160' && b.midBeam !== false ? Math.max(+b.airGap, SKORVA.h) : +b.airGap; }
+
 export function bedMinDepth(s) {
   const b = s.bed;
-  const inside = b.frontT + b.airGap + (+b.raise || 0) + b.rostH + b.matH;
+  const inside = b.frontT + bedAirGap(b) + (+b.raise || 0) + b.rostH + b.matH;
   return Math.ceil((inside + s.mat.grooveInset + s.mat.backT + 10) / 5) * 5;
 }
 
@@ -697,7 +701,7 @@ function buildZone(s) {
     const clad = b.cladding !== 'none';
     const yc0 = -(c + (clad ? M.doorT : 0));             // Außenseite Front
     const yf1 = -c + b.frontT;                           // Innenseite Bodenplatte
-    const yr = yf1 + b.airGap + (+b.raise || 0);         // UK Lattenrost
+    const yr = yf1 + bedAirGap(b) + (+b.raise || 0);     // UK Lattenrost (Platz für Mittelbalken)
     const ytop = yr + b.rostH + b.matH;                  // OK Matratze
     const Z0 = rr + 3;                                   // Rahmen beginnt über der Achse
     const parts = [];
@@ -716,7 +720,16 @@ function buildZone(s) {
       P_(-20, 20, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
       P_(x0 + 2, -2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
       P_(2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
-    } else P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+    } else {
+      P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+      if (b.midBeam !== false) {   // SKORVA-Mittelbalken unter dem Rost, liegt auf Kopf- und Fußzarge
+        const lenB = L - 2 * ft;
+        P_(-SKORVA.w / 2, SKORVA.w / 2, yr - SKORVA.h, yr, Z0 + ft, Z0 + L - ft, 'steel', null);
+        sc.buy.push({ group: 'Klappbett', name: `SKORVA Mittelbalken (IKEA), verstellbar ${SKORVA.min / 10}–${SKORVA.max / 10} cm, eingestellt ${Math.round(lenB)} mm`, art: '', qty: 1 });
+        if (lenB < SKORVA.min || lenB > SKORVA.max) warn(`Klappbett: SKORVA passt nicht (${Math.round(lenB)} mm, möglich ${SKORVA.min}–${SKORVA.max})`, id);
+        if (yr - yf1 < SKORVA.h - 0.5) warn('Klappbett: zu wenig Platz unter dem Lattenrost für den Mittelbalken', id);
+      }
+    }
     P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, Z0 + ft + b.clear, Z0 + L - ft - b.clear, 'mattress', null);
     // Lagerböcke an den Seitenzargen (Gleitlagerbuchse auf der Achse)
     const blkT = Math.max(12, Math.min(b.frameT, bd.mechActual - 4));   // aus Rahmenplatte (keine Extra-Plattenstärke)
@@ -765,7 +778,7 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Gasdruckfedern-Paar als Hubhilfe (Bettgewicht ca. ${Math.round(kg)} kg, Anlenkung an Seitenwand/Zarge)`, art: '', qty: 1 });
-    sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
+    sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Fuß/Gleiter am Fußende, Höhe ${Math.max(0, Math.round(floorGap))} mm`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: 'Matratzenhaltegurte (Paar)', art: '', qty: 1 });
