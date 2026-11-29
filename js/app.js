@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=37';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=37';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=37';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=37';
-import { renderSection, sectionRange } from './sections.js?v=37';
-import { liftEval } from './bedphys.js?v=37';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=37';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=37';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=40';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=40';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=40';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=40';
+import { renderSection, sectionRange } from './sections.js?v=40';
+import { liftEval } from './bedphys.js?v=40';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=40';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=40';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -656,7 +656,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=37').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=40').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
