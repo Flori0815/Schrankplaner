@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=37';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=37';
+import { INTERIOR } from './catalog.js?v=40';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=40';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
@@ -66,6 +66,49 @@ export function dimV(x, y0, y1, text, cls = 'dim') {
   return `<g class="${cls}"><line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/><line x1="${x - 25}" y1="${y0}" x2="${x + 25}" y2="${y0}"/><line x1="${x - 25}" y1="${y1}" x2="${x + 25}" y2="${y1}"/>` +
     `<text x="${x - 14}" y="${ym}" text-anchor="middle" transform="rotate(-90 ${x - 14} ${ym})">${text}</text></g>`;
 }
+
+const r1d = v => Math.round(v * 10) / 10;
+// Maßkette als eine Linie mit Teilungsstrichen; kleine Abschnitte: Zahl gestaffelt nach außen.
+// dir 'h': Kette waagerecht bei y = pos (außen = +y), 'v': senkrecht bei x = pos (außen = +x), Werte in SVG-Koordinaten
+// ext: Bezugslinie (Bauteilkante), von der dünne Hilfslinien zur Kette laufen
+const CH = 17;   // Zeichenbreite (Schrift 30)
+export function dimChain(vals, dir, pos, label, ext, cls = 'dim sdim') {
+  const v = [...new Set(vals.map(r1d))].sort((a, b) => a - b);
+  if (v.length < 2) return '';
+  let g = `<g class="${cls}">`;
+  const L = (a, b, c, d, k = '') => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"${k}/>`;
+  if (dir === 'h') {
+    g += L(v[0], pos, v[v.length - 1], pos);
+    for (const x of v) { g += L(x, pos - 18, x, pos + 18); if (ext !== undefined) g += L(x, ext, x, pos + 22, ' class="ext"'); }
+    let lastEnd = -Infinity, lvl = 0;
+    for (let i = 1; i < v.length; i++) {
+      const a = v[i - 1], b = v[i], txt = String(r1d(b - a)), w = txt.length * CH, mid = (a + b) / 2;
+      const fits = b - a > w + 16;
+      lvl = fits ? 0 : (mid - w / 2 < lastEnd + 8 ? lvl + 1 : 1);
+      if (lvl > 3) lvl = 1;
+      const y = fits ? pos - 12 : pos + 46 + (lvl - 1) * 34;
+      g += `<text x="${mid}" y="${y}" text-anchor="middle">${txt}</text>`;
+      lastEnd = mid + w / 2;
+    }
+    if (label) g += `<text x="${v[v.length - 1] + 40}" y="${pos + 10}" text-anchor="start" class="dlab">${label}</text>`;
+  } else {
+    g += L(pos, v[0], pos, v[v.length - 1]);
+    for (const y of v) { g += L(pos - 18, y, pos + 18, y); if (ext !== undefined) g += L(ext, y, pos + 22, y, ' class="ext"'); }
+    let lastEnd = -Infinity, lvl = 0;
+    for (let i = 1; i < v.length; i++) {
+      const a = v[i - 1], b = v[i], txt = String(r1d(b - a)), w = txt.length * CH, mid = (a + b) / 2;
+      const fits = b - a > w + 16;
+      lvl = fits ? 0 : (mid - w / 2 < lastEnd + 8 ? lvl + 1 : 1);
+      if (lvl > 3) lvl = 1;
+      if (fits) g += `<text x="${pos - 12}" y="${mid}" text-anchor="middle" transform="rotate(-90 ${pos - 12} ${mid})">${txt}</text>`;
+      else g += `<text x="${pos + 30 + (lvl - 1) * 60}" y="${mid + 10}" text-anchor="start">${txt}</text>`;
+      lastEnd = mid + w / 2;
+    }
+    if (label) g += `<text x="${pos + 8}" y="${v[0] - 30}" text-anchor="start" class="dlab" transform="rotate(-90 ${pos + 8} ${v[0] - 30})">${label}</text>`;
+  }
+  return g + '</g>';
+}
+
 
 export const DEFS = `<defs><pattern id="hatch" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="60" stroke="#9a8f80" stroke-width="6"/></pattern></defs>`;
 
@@ -143,29 +186,35 @@ export function renderFront(s, sc, selId, mode) {
     for (const bl of sc.blocked) if (bl.view === key) g += `<rect x="${bl.u0}" y="${-d.avail}" width="${bl.u1 - bl.u0}" height="${d.avail}" fill="url(#hatch)" opacity=".55"/><text x="${(bl.u0 + bl.u1) / 2}" y="${-d.avail / 2}" text-anchor="middle" class="small" transform="rotate(-90 ${(bl.u0 + bl.u1) / 2} ${-d.avail / 2})">${bl.label}</text>`;
     const els = sc.elements.filter(e => e.view === key).sort((a, c) => a.u0 - c.u0);
     let prev = 0;
+    // gewähltes Element: Plattendicken (Seiten) und lichte Breiten
+    const selE = els.find(e => e.id === selId);
+    const yEl = selE ? 280 : 150, yTot = selE ? 430 : 330;
+    if (selE) {
+      const sides = items.filter(it => it.b && it.b.elemId === selId && it.b.cut && /Seite|Mittelwand|Zwischenwand/.test(it.b.cut.name)).map(it => [it.p.u0, it.p.u1]).flat();
+      g += dimChain([selE.u0, selE.u1, ...sides.filter(u => u >= selE.u0 - 1 && u <= selE.u1 + 1)], 'h', 130, 'Platten / innen', 0);
+    }
     for (const e of els) {
       g += `<rect x="${e.u0}" y="${-d.avail}" width="${e.u1 - e.u0}" height="${d.avail}" class="hit${e.id === selId ? ' selected' : ''}" data-id="${e.id}"/>`;
       if (e.u1 - e.u0 > 250) g += `<text x="${(e.u0 + e.u1) / 2}" y="${-d.avail - 40}" text-anchor="middle" class="label">${esc(e.label)}</text>`;
-      if (e.u0 - prev > 0.5) g += dimH(prev, e.u0, 150, f1(e.u0 - prev), 'dim odim');
-      g += dimH(e.u0, e.u1, 150, f1(e.u1 - e.u0));
+      if (e.u0 - prev > 0.5) g += dimH(prev, e.u0, yEl, f1(e.u0 - prev), 'dim odim');
+      g += dimH(e.u0, e.u1, yEl, f1(e.u1 - e.u0));
       prev = e.u1;
     }
-    if (els.length && L - prev > 0.5) g += dimH(prev, L, 150, f1(L - prev), 'dim odim');
-    g += dimH(0, L, 330, `${L}`);
+    if (els.length && L - prev > 0.5) g += dimH(prev, L, yEl, f1(L - prev), 'dim odim');
+    g += dimH(0, L, yTot, `${L}`);
     g += `<line x1="-200" y1="0" x2="${L + 200}" y2="0" class="floor"/>`;
     if (key === 'back') {
-      const x = -150;
-      g += dimV(x, 0, -d.plinth, `${f1(d.plinth)}`);
-      g += dimV(x, -d.plinth, -d.Htot, `${f1(d.Htot - d.plinth)}`);
-      if (d.Ht > 2) g += dimV(x, -d.Htot, -d.avail, `${f1(d.Ht)}`);
-      g += dimV(x - 180, 0, -H, `${H}`);
+      // Höhen: Platten/innen (Sockel, Boden, lichte Höhe, Deckel, Zierleiste) → Korpus → Raum
+      g += dimChain([0, -d.plinth, -(d.plinth + d.t), -(d.Htot - d.t), -d.Htot, -d.avail], 'v', -170, 'Platten / innen');
+      g += dimChain([0, -d.plinth, -d.Htot, -d.avail], 'v', -330, 'Korpus');
+      g += dimV(-490, 0, -H, `${H}`);
     }
     g += '</g>';
     out += g;
     off += L + gapW;
   }
   const W = off - gapW;
-  return `<svg xmlns="${NS}" class="draw" data-vb="${-600} ${-H - 350} ${W + 1000} ${H + 850}">${DEFS}${out}</svg>`;
+  return `<svg xmlns="${NS}" class="draw" data-vb="${-800} ${-H - 350} ${W + 1200} ${H + 950}">${DEFS}${out}</svg>`;
 }
 
 // ---------------- Draufsicht / Raumskizze ----------------

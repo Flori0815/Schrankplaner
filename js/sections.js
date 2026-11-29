@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=37';
+import { proj, projBox, dimH, dimV, dimChain } from './svg2d.js?v=40';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -135,6 +135,35 @@ function chain(vals, lo, hi) {
   return v;
 }
 
+// Bauteilgruppen für die Maßketten
+const G_STRUCT = new Set(['side', 'bottom', 'top', 'back', 'frame', 'filler', 'stiff']);
+const G_INNER = new Set(['shelf', 'item', 'bedfront', 'bedframe', 'batten', 'rost', 'mattress', 'steel', 'other']);
+const G_FRONT = new Set(['door', 'clad', 'endclad', 'crown']);
+// gestaffelte Ketten: Einbauten → Platten/innen → Korpus außen → gesamt mit Fronten
+function tieredDims(mine, edges, dir, start, step, ext, extra = []) {
+  const of = set => mine.filter(a => set.has(a.cat)).flatMap(edges);
+  // Platten: Rückwand, Blenden, Riegel nur in ihrer Dicke bemaßen (sonst zerteilt z. B. die Nut die Seitenwand)
+  const PRIMARY = new Set(['side', 'bottom', 'top', 'frame']);
+  const st = mine.filter(a => G_STRUCT.has(a.cat)).flatMap(a => { const e = edges(a); return PRIMARY.has(a.cat) || Math.abs(e[1] - e[0]) <= 100 ? e : []; });
+  const inn = of(G_INNER), fr = of(G_FRONT);
+  const all = [...st, ...inn, ...fr];
+  if (!all.length) return { g: '', next: start };
+  const sMin = st.length ? Math.min(...st) : Math.min(...all), sMax = st.length ? Math.max(...st) : Math.max(...all);
+  const tiers = [];
+  if (inn.length) tiers.push(['Einbauten', [...inn.filter(x => x >= sMin - 1 && x <= sMax + 1), sMin, sMax]]);
+  if (st.length) tiers.push(['Platten / innen', st]);
+  if (st.length) tiers.push(['Korpus außen', [sMin, sMax, ...extra]]);
+  if (fr.length) tiers.push(['gesamt mit Fronten', [Math.min(...all), Math.max(...all), ...fr]]);
+  let g = '', p = start;
+  for (const [lab, vals] of tiers) {
+    const vv = [...new Set(vals.map(r1))];
+    if (vv.length < 2) continue;
+    g += dimChain(vv, dir, p, lab, ext);
+    p += step;
+  }
+  return { g, next: p };
+}
+
 // type: 'quer' (senkrecht zur Zeile), 'laengs' (parallel zur Wand), 'horiz' (waagerecht)
 export function renderSection(s, sc, el, type, pos) {
   const view = el.view === 'front' ? 'back' : el.view;
@@ -177,15 +206,19 @@ export function renderSection(s, sc, el, type, pos) {
     }
     // Maßketten für das gewählte Element
     const mine = cut.filter(a => a.b.elemId === el.id);
-    const lo = type === 'quer' ? -1 : el.u0, hi = type === 'quer' ? el.D + 400 : el.u1;
-    const hs = chain(mine.flatMap(a => H(a)), lo, hi);
-    for (let i = 1; i < hs.length; i++) g += dimH(hs[i - 1], hs[i], 160 + (i % 2) * 70, r1(hs[i] - hs[i - 1]), 'dim sdim');
-    const zs = chain(mine.flatMap(a => [a.p.z0, a.p.z1]), 0, Hroom);
-    const xr = Math.max(...mine.map(a => H(a)[1]), lo) + 140;
-    for (let i = 1; i < zs.length; i++) g += dimV(xr + (i % 2) * 90, -zs[i - 1], -zs[i], r1(zs[i] - zs[i - 1]), 'dim sdim');
-    g += dimV(xr + 260, 0, -Hroom, `${Hroom}`, 'dim');
+    // Fronten des Elements immer mitbemaßen (auch wenn der Schnitt in einer Fuge liegt)
+    for (const b of all) if (b.isDoor && b.elemId === el.id && !mine.some(a => a.b === b)) { const p = projBox(s, view, b); mine.push({ b, p, cat: 'door' }); }
+    // waagerecht unter dem Boden (Kette unterhalb, gestaffelt), senkrecht rechts neben dem Element
+    const th = tieredDims(mine, a => H(a), 'h', 150, 120, 0);
+    g += th.g;
+    const xr = Math.max(...mine.map(a => H(a)[1]), type === 'quer' ? 0 : el.u0) + 170;
+    const plinthTop = mine.filter(a => a.cat === 'frame').map(a => a.p.z1);
+    const tv = tieredDims(mine, a => [-a.p.z0, -a.p.z1], 'v', xr, 150, Math.max(...mine.map(a => H(a)[1])) + 10, plinthTop.length ? [-Math.max(...plinthTop)] : []);
+    g += tv.g;
+    g += dimV(tv.next + 40, 0, -Hroom, `${Hroom}`, 'dim');
+    g += `<text x="${tv.next + 40}" y="${-Hroom - 40}" text-anchor="middle" class="dlab">Raum</text>`;
     g += `<text x="${(xmin + xmax) / 2}" y="${-Hroom - 120}" text-anchor="middle" class="title">${type === 'quer' ? `Querschnitt bei ${Math.round(pos)} mm (Wandabwicklung)` : `Längsschnitt ${Math.round(pos)} mm vor der Wand`}</text>`;
-    vb = [xmin - 200, -Hroom - 260, xmax - xmin + 900, Hroom + 600];
+    vb = [xmin - 420, -Hroom - 260, Math.max(xmax, tv.next + 200) - xmin + 620, Hroom + 340 + th.next];
   } else {
     for (const b of all) {
       if (b.corners) { const r = rotHoriz(b, pos); if (r) cut.push({ b: { ...b, min: [r.min[0], r.min[1], b.min[2]], max: [r.max[0], r.max[1], b.max[2]] }, cat: catOf(b) }); continue; }
@@ -199,12 +232,12 @@ export function renderSection(s, sc, el, type, pos) {
     g += `<rect x="-120" y="-120" width="${s.room.back + 240}" height="120" class="secwall"/><rect x="-120" y="0" width="120" height="${s.room.depth}" class="secwall"/><rect x="${s.room.back}" y="0" width="120" height="${s.room.depth}" class="secwall"/>`;
     for (const a of cut) g += `<rect x="${a.b.min[0]}" y="${a.b.min[1]}" width="${a.b.max[0] - a.b.min[0]}" height="${a.b.max[1] - a.b.min[1]}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</rect>`;
     const mine = cut.filter(a => a.b.elemId === el.id);
-    const xs = chain(mine.flatMap(a => [a.b.min[0], a.b.max[0]]), ex0, ex1);
-    for (let i = 1; i < xs.length; i++) g += dimH(xs[i - 1], xs[i], ey1 + 120 + (i % 2) * 70, r1(xs[i] - xs[i - 1]), 'dim sdim');
-    const ys = chain(mine.flatMap(a => [a.b.min[1], a.b.max[1]]), ey0, ey1);
-    for (let i = 1; i < ys.length; i++) g += dimV(ex1 + 140 + (i % 2) * 90, ys[i - 1], ys[i], r1(ys[i] - ys[i - 1]), 'dim sdim');
+    const thz = tieredDims(mine, a => [a.b.min[0], a.b.max[0]], 'h', ey1 + 140, 120, ey1 + 10);
+    g += thz.g;
+    const tvz = tieredDims(mine, a => [a.b.min[1], a.b.max[1]], 'v', ex1 + 170, 150, ex1 + 10);
+    g += tvz.g;
     g += `<text x="${(ex0 + ex1) / 2}" y="${ey0 - 200}" text-anchor="middle" class="title">Horizontalschnitt in ${Math.round(pos)} mm Höhe</text>`;
-    vb = [ex0 - 600, ey0 - 380, ex1 - ex0 + 1300, ey1 - ey0 + 900];
+    vb = [ex0 - 700, ey0 - 380, Math.max(ex1 + 400, tvz.next + 250) - ex0 + 700, Math.max(ey1 + 500, thz.next + 150) - ey0 + 380];
   }
   const cats = [...new Set(cut.map(a => a.cat))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   const legend = cats.map(c => `<span class="lg"><i style="background:${CAT[c].c}"></i>${CAT[c].n}</span>`).join('');
