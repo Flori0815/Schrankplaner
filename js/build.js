@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=16';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=17';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -166,7 +166,7 @@ export const PRESETS = {
 };
 export function presetItems(s, sec, preset) {
   const d = derive(s), h = s.pax.hole;
-  const own = sec.type !== 'pax';
+  const own = sec.type !== 'pax' || sec.material === 'oak';
   const N = z => Math.max(0, Math.round((z - h.start) / h.pitch));
   const top = d.intH;
   const shelf = own ? 'ownShelf' : 'shelf', rod = own ? 'ownRod' : 'rod';
@@ -202,6 +202,7 @@ export function normalize(s) {
   }
   for (const k of RUN_KEYS) for (const sec of s.runs[k].sections) {
     if (sec.type === 'pax' || sec.type === 'custom') {
+      if (!sec.material) sec.material = 'mpx';
       if (!sec.items) sec.items = presetItems(s, sec, sec.preset || 'empty');
       const d = derive(s), maxN = holeZs(s, d).length - 1;
       sec.items.forEach(i => {
@@ -443,6 +444,16 @@ function buildZone(s) {
     add([Math.min(a[0], b[0]), Math.min(a[1], b[1]), z0], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), z1], { views: [fr.key], ...o });
   };
   const cut = (name, T) => ({ name, t: T });
+  // IKEA KOMPLEMENT Regalboden, der in eine Öffnung passt (Breite ≤ verfügbar, Tiefe ≤ verfügbar)
+  function ikeaShelf(avW, avD) {
+    for (const dk of [58, 35]) {
+      const dep = dk === 58 ? 540 : 320;
+      if (dep > avD + 0.5) continue;
+      for (const sz of [100, 75, 50]) { const w = P.innerW[sz] - 2; if (w <= avW + 0.5) return { sz, dk, w, dep, art: (INTERIOR.shelf.art[dk] || {})[sz] }; }
+    }
+    return null;
+  }
+  const buyShelf = (sh, n = 1) => sc.buy.push({ group: 'KOMPLEMENT Inneneinrichtung', name: `${INTERIOR.shelf.name} ${sh.sz}×${sh.dk} cm`, art: sh.art || '–', qty: n });
 
   // Tür hinzufügen (lokal im Lauf)
   function door(fr, elemId, du0, du1, z0, h, D, hinge, info) {
@@ -479,13 +490,13 @@ function buildZone(s) {
 
   // Korpuskasten (Seiten, Boden, Deckel zwischen den Seiten, Rückwand in Nut)
   function carcass(fr, u0, Wd, D, z0, H, elemId, label, opts = {}) {
-    const o = { mat: 'mpx', elemId };
+    const o = opts.oak ? { mat: 'oak', elemId } : { mat: 'mpx', elemId };
     const g = M.grooveDepth, gi = M.grooveInset, bt = M.backT;
     boxR(fr, u0, u0 + t, z0, z0 + H, 0, D, { ...o, cut: cut(`${label}: Seite`, t), part: 'sideL' });
     boxR(fr, u0 + Wd - t, u0 + Wd, z0, z0 + H, 0, D, { ...o, cut: cut(`${label}: Seite`, t), part: 'sideR' });
     boxR(fr, u0 + t, u0 + Wd - t, z0, z0 + t, 0, D, { ...o, cut: cut(`${label}: Boden`, t) });
     boxR(fr, u0 + t, u0 + Wd - t, z0 + H - t, z0 + H, 0, D, { ...o, cut: cut(`${label}: Deckel`, t) });
-    boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, z0 + t - g + 1, z0 + H - t + g - 1, gi, gi + bt, { mat: 'back', elemId, cut: cut(`${label}: Rückwand (in Nut)`, bt) });
+    boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, z0 + t - g + 1, z0 + H - t + g - 1, gi, gi + bt, { mat: opts.oak ? 'oakback' : 'back', elemId, cut: cut(`${label}: Rückwand (in Nut)`, bt) });
     for (const zf of (opts.fixed || [])) boxR(fr, u0 + t, u0 + Wd - t, zf, zf + t, gi + bt, D, { ...o, cut: cut(`${label}: Konstruktionsboden`, t) });
     return { u0: u0 + t, u1: u0 + Wd - t, z0: z0 + t, z1: z0 + H - t, d0: gi + bt, d1: D };
   }
@@ -507,7 +518,12 @@ function buildZone(s) {
       else if (it.type === 'hookRail' || it.type === 'mirror') boxR(fr, u0 + 2, u0 + 30, z, z + cat.h, dIn + 20, dOut - 20, o);
       else if (it.type === 'rod' || it.type === 'ownRod') boxR(fr, u0, u1, z + 8, z + 33, (dIn + dOut) / 2 - 12, (dIn + dOut) / 2 + 12, o);
       else if (it.type.startsWith('drawer')) { boxR(fr, u0 + 4, u1 - 4, z, z + cat.h - 6, dIn + 30, dOut - 18, o); boxR(fr, u0 + 2, u1 - 2, z, z + cat.h - 4, dOut - 18, dOut, { ...o, kind: 'front' }); }
-      else if (it.type === 'ownShelf' || it.type === 'fixShelf') boxR(fr, u0 + 1, u1 - 1, z, z + t, inner.d0 + 2, D - 10, { ...o, mat: 'mpx', color: null, cut: cut(`${elemLabel(sec)}: ${cat.short}`, t) });
+      else if (it.type === 'fixShelf' || (it.type === 'ownShelf' && sec.material === 'oak')) boxR(fr, u0 + 1, u1 - 1, z, z + t, inner.d0 + 2, D - 10, { ...o, mat: sec.material === 'oak' ? 'oak' : 'mpx', color: null, cut: cut(`${elemLabel(sec)}: ${it.type === 'ownShelf' ? 'Einleger' : cat.short}`, t) });
+      else if (it.type === 'ownShelf') {   // Einlegeboden von IKEA (nicht aus Platten geschnitten)
+        const sh = ikeaShelf(u1 - u0 - 2, D - 10 - inner.d0 - 2);
+        if (sh) { const uc = (u0 + u1) / 2; boxR(fr, uc - sh.w / 2, uc + sh.w / 2, z, z + 16, inner.d0 + 2, inner.d0 + 2 + sh.dep, { ...o, color: INTERIOR.shelf.color }); buyShelf(sh); if (u1 - u0 - sh.w > 6) warn(`${elemLabel(sec)}: IKEA-Boden ${sh.sz} ist ${Math.round(u1 - u0 - sh.w)} mm schmaler als die Öffnung – Bodenträger frei setzen`, elemId); }
+        else warn(`${elemLabel(sec)}: kein IKEA-Einlegeboden passt (Öffnung ${Math.round(u1 - u0)} mm)`, elemId);
+      }
       else boxR(fr, u0 + 2, u1 - 2, z, z + cat.h, dIn, dOut, o);
       if (z + cat.h > inner.z1) warn(`${elemLabel(sec)}: ${cat.short} ragt über den Deckel`, elemId);
       const side = (it.type === 'divider' || it.type === 'hookRail' || it.type === 'mirror') ? null : (hasDiv ? it.side : 'full');
@@ -519,7 +535,7 @@ function buildZone(s) {
         if (cat.onlyWidth && widthKey !== cat.onlyWidth) warn(`${cat.short} passt nur in 100er Korpus`, elemId);
         if (!art) warn(`${cat.short}: kein Artikel für ${widthKey}×${depthKey} – ggf. Eigenbau`, elemId);
         sc.buy.push({ group: 'KOMPLEMENT Inneneinrichtung', name: `${cat.name} ${cat.anyWidth ? '' : ((it.side !== 'full' && hasDiv) ? 50 : widthKey) + '×'}${depthKey} cm`, art: art || '–', qty: 1 });
-      } else if (it.type === 'ownShelf') sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm', art: '', qty: 4 });
+      } else if (it.type === 'ownShelf' && sec.material === 'oak') sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (Eiche-Einleger)', art: '', qty: 4 });
       else if (it.type === 'ownRod') { sc.buy.push({ group: 'Beschläge', name: 'Kleiderstangenhalter (Paar) + Rohr Ø25', art: '', qty: 1 }); }
     }
     for (const k in spans) {
@@ -594,7 +610,7 @@ function buildZone(s) {
       // Korpus
       frameUnder(fr, u0, Wd, D, id, [key]);
       const H = d.Htot - d.plinth;
-      const inner = carcass(fr, u0, Wd, D, d.plinth, H, id, label);
+      const inner = carcass(fr, u0, Wd, D, d.plinth, H, id, label, { oak: sec.material === 'oak' });
       el.inner = inner;
       interior(fr, sec, inner, D, id, sec.type === 'pax' ? sec.size : null);
       // Türen
@@ -791,9 +807,13 @@ function buildZone(s) {
       const bi = gi + bt;
       for (let i = 1; i <= C.shelves; i++) {
         const zz = z0 + t + i * (H - 2 * t) / (C.shelves + 1);
-        addPQ(bi, a - t, bi, Db - 10, zz, zz + t, ['back', fk], mpx('Eckboden A'));
-        addPQ(bi, Df - 10, Db - 10, b - t, zz, zz + t, [fk], mpx('Eckboden B'));
-        sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm', art: '', qty: 6 });
+        // IKEA-Böden: einer im Arm entlang der Hauptwand, einer (gedreht) im Flankenarm
+        const shA = ikeaShelf(a - t - bi, Db - 10 - bi);
+        let qB0 = bi + 5;
+        if (shA) { addPQ(bi, bi + shA.w, bi, bi + shA.dep, zz, zz + 16, ['back', fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shA); qB0 = bi + shA.dep + 5; }
+        const shB = ikeaShelf(b - t - qB0, Df - 10 - bi);
+        if (shB) { addPQ(bi, bi + shB.dep, qB0, qB0 + shB.w, zz, zz + 16, [fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shB); }
+        sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (frei gebohrt, Eckkorpus)', art: '', qty: 8 });
       }
       // Türen
       const dw = P.doorW[50], e = (500 - dw) / 2;
@@ -874,14 +894,23 @@ function buildZone(s) {
         if (sideB) { sideB.max[1] += C.filler; sideB.cut = cut(`${nm} Blindeck: Seite zur Zimmerwand (tiefer, ${Dpass + C.filler})`, t); }
         const e0 = cornerU(s, passRun, side, t), e1 = cornerU(s, passRun, side, Dother);
         const ea = Math.min(e0, e1), eb = Math.max(e0, e1);
-        boxR(frP, ea, eb, d.plinth, d.plinth + t, Dpass, Dpass + C.filler, { mat: 'mpx', elemId: id, cut: cut(`${nm} Blindeck: Boden-Ecke (mit Boden aus einem Stück)`, t) });
-        boxR(frP, ea, eb, d.Htot - t, d.Htot, Dpass, Dpass + C.filler, { mat: 'mpx', elemId: id, cut: cut(`${nm} Blindeck: Deckel-Ecke (mit Deckel aus einem Stück)`, t) });
+        // Ecke an Deckel/Boden angeformt: im Zuschnitt ein L-förmiges Teil
+        for (const [z0e, nmP] of [[d.plinth, 'Boden'], [d.Htot - t, 'Deckel']]) {
+          boxR(frP, ea, eb, z0e, z0e + t, Dpass, Dpass + C.filler, { mat: 'mpx', elemId: id, earOf: nmP });
+          const main = sc.boxes.find(b => b.elemId === id && b.cut && b.cut.name === `${nm} Blindeck: ${nmP}`);
+          if (main) { main.lshape = { addW: C.filler, earLen: eb - ea }; main.cut = cut(`${nm} Blindeck: ${nmP} (L-Form)`, t); }
+        }
       }
       const HH = inner.z1 - inner.z0;
       for (let i = 1; i <= C.shelves; i++) {
         const zz = inner.z0 + i * HH / (C.shelves + 1);
-        boxR(frP, inner.u0 + 1, inner.u1 - 1, zz, zz + t, inner.d0 + 2, Dpass - 10, { mat: 'mpx', elemId: id, cut: cut(`${nm}: Einlegeboden`, t) });
-        sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm', art: '', qty: 4 });
+        const sh = ikeaShelf(inner.u1 - inner.u0 - 2, Dpass - 10 - inner.d0 - 2);
+        if (sh) {
+          const ua = outerIsU1 ? inner.u1 - 1 - sh.w : inner.u0 + 1;   // an der Türseite
+          boxR(frP, ua, ua + sh.w, zz, zz + 16, inner.d0 + 2, inner.d0 + 2 + sh.dep, { mat: 'item', color: INTERIOR.shelf.color, elemId: id });
+          buyShelf(sh);
+          sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (frei gebohrt, Blindeck)', art: '', qty: 4 });
+        }
       }
       const dw = P.doorW[50], e = (500 - dw) / 2;
       const nb = Math.max(1, Math.floor((bOpen + 1) / 500));

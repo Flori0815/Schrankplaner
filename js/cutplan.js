@@ -1,5 +1,5 @@
 // Schnittpläne: (1) zugeschnittene PAX-Fronten (Zierleiste, Wangen-Reststücke), (2) Multiplex-/Rückwandplatten
-import { cutList } from './lists.js?v=16';
+import { cutList } from './lists.js?v=17';
 
 const r = v => Math.round(v);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -123,13 +123,14 @@ export function sheetPlan(s, sc) {
   const C = s.cut, kerf = +C.kerf || 4, rot = C.rotate !== false;
   const cl = cutList(sc);
   const byT = {};
-  for (const row of cl.rows) for (let q = 0; q < row.qty; q++) (byT[row.t] = byT[row.t] || []).push({ name: row.name, w: row.L, h: row.W });
+  for (const row of cl.rows) for (let q = 0; q < row.qty; q++) (byT[`${row.mat}|${row.t}`] = byT[`${row.mat}|${row.t}`] || []).push({ name: row.name, w: row.L, h: row.W, notch: row.notch });
   const res = [];
-  for (const t of Object.keys(byT).sort((a, b) => b - a)) {
-    const sz = (C.sheets && C.sheets[t]) || { w: C.sheetW, h: C.sheetH };
-    const SW = +sz.w, SH = +sz.h;
+  for (const key of Object.keys(byT).sort()) {
+    const [mat, t] = key.split('|');
+    const oak = /^Eiche massiv/.test(mat);
+    const SW = +(oak ? C.oakW : C.sheetW), SH = +(oak ? C.oakH : C.sheetH);
     const parts = [], split = [];
-    for (const p of byT[t]) {
+    for (const p of byT[key]) {
       const fitsN = (a, b) => a <= SW && b <= SH;
       if (fitsN(p.w, p.h) || (rot && fitsN(p.h, p.w))) { parts.push(p); continue; }
       // zu groß: in gleich große Teile teilen (Stoß an Leiste/Mittelsteg)
@@ -141,21 +142,36 @@ export function sheetPlan(s, sc) {
       split.push({ name: p.name, w: p.w, h: p.h, n: bestN.n });
       for (let i = 0; i < bestN.na; i++) for (let j = 0; j < bestN.nb; j++) parts.push({ name: `${p.name} (geteilt ${i * bestN.nb + j + 1}/${bestN.n})`, w: bestN.a / bestN.na, h: bestN.b / bestN.nb });
     }
-    parts.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h);
-    const sheets = [];
-    for (const p of parts) {
-      let placed = null;
-      for (const sh of sheets) { const b = mrInsert(sh.bin, p.w + kerf, p.h + kerf, rot); if (b) { placed = { sh, b }; break; } }
-      if (!placed) {
-        const sh = { bin: maxRects(SW + kerf, SH + kerf), items: [] };
-        sheets.push(sh);
-        const b = mrInsert(sh.bin, p.w + kerf, p.h + kerf, rot);
-        placed = { sh, b };
+    // mehrere Sortierungen probieren, beste nehmen (wenigste Platten, dann vollste vorletzte Platten)
+    const orders = [
+      (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h,
+      (a, b) => b.w * b.h - a.w * a.h,
+      (a, b) => Math.min(b.w, b.h) - Math.min(a.w, a.h) || Math.max(b.w, b.h) - Math.max(a.w, a.h),
+      (a, b) => (b.w + b.h) - (a.w + a.h),
+    ];
+    const pack = (list, bestFit) => {
+      const out = [];
+      for (const p of list) {
+        let placed = null;
+        if (bestFit) {   // Platte mit dem engsten Platz wählen
+          let bestS = null;
+          for (const sh of out) { const trial = { free: sh.bin.free.map(f => ({ ...f })), used: [] }; const b = mrInsert(trial, p.w + kerf, p.h + kerf, rot); if (b && (!bestS || b.ss < bestS.b.ss)) bestS = { sh, b }; }
+          if (bestS) { const b = mrInsert(bestS.sh.bin, p.w + kerf, p.h + kerf, rot); placed = { sh: bestS.sh, b }; }
+        } else for (const sh of out) { const b = mrInsert(sh.bin, p.w + kerf, p.h + kerf, rot); if (b) { placed = { sh, b }; break; } }
+        if (!placed) { const sh = { bin: maxRects(SW + kerf, SH + kerf), items: [] }; out.push(sh); placed = { sh, b: mrInsert(sh.bin, p.w + kerf, p.h + kerf, rot) }; }
+        placed.sh.items.push({ ...p, x: placed.b.x, y: placed.b.y, rw: placed.b.w - kerf, rh: placed.b.h - kerf, rot: placed.b.rot });
       }
-      placed.sh.items.push({ ...p, x: placed.b.x, y: placed.b.y, rw: placed.b.w - kerf, rh: placed.b.h - kerf, rot: placed.b.rot });
+      return out;
+    };
+    let sheets = null, bestScore = null;
+    for (const o of orders) for (const bf of [false, true]) {
+      const res = pack([...parts].sort(o), bf);
+      const last = res[res.length - 1].items.reduce((a, it) => a + it.w * it.h, 0);
+      const score = res.length * 1e12 + last;   // weniger Platten, dann möglichst wenig auf der letzten
+      if (bestScore === null || score < bestScore) { bestScore = score; sheets = res; }
     }
-    for (const sh of sheets) sh.util = sh.items.reduce((a, it) => a + it.w * it.h, 0) / (SW * SH);
-    res.push({ t: +t, SW, SH, sheets, split });
+    for (const sh of sheets) sh.util = sh.items.reduce((a, it) => a + it.w * it.h - (it.notch ? it.notch.len * it.notch.w : 0), 0) / (SW * SH);
+    res.push({ t: +t, mat, SW, SH, sheets, split });
   }
   return res;
 }
@@ -168,7 +184,13 @@ export function renderSheet(grp, sh, idx) {
   for (const it of sh.items) {
     const x = it.x * sc, y = it.y * sc, w = it.rw * sc, h = it.rh * sc;
     g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${colorOf(it.name)}" class="cp-part"><title>${esc(it.name)}: ${r(it.w)} × ${r(it.h)} mm${it.rot ? ' (gedreht)' : ''}</title></rect>`;
+    if (it.notch) {   // Ausschnitt des L-Teils (Rest der Platte) schraffiert
+      const nl = it.notch.len * sc, nw = it.notch.w * sc;
+      const [nx, ny, nW, nH] = it.rot ? [x + w - nw, y, nw, nl] : [x, y + h - nw, nl, nw];
+      g += `<rect x="${nx}" y="${ny}" width="${nW}" height="${nH}" fill="url(#cpn)" class="cp-notch"><title>Ausschnitt ${r(it.notch.len)}×${r(it.notch.w)}</title></rect>`;
+    }
     if (w > 40 && h > 14) g += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" class="cp-l2">${r(Math.max(it.w, it.h))}×${r(Math.min(it.w, it.h))}</text>`;
   }
-  return `<div class="cp-card"><div class="cp-h">Platte ${idx + 1} · ${grp.t} mm · ${grp.SW}×${grp.SH} · Ausnutzung ${r(sh.util * 100)} %</div><svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${W + 4} ${H + 4}" class="cp">${g}</svg></div>`;
+  g = `<defs><pattern id="cpn" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff"/><line x1="0" y1="0" x2="0" y2="6" stroke="#999" stroke-width="2"/></pattern></defs>` + g;
+  return `<div class="cp-card"><div class="cp-h">Platte ${idx + 1} · ${esc(grp.mat)} ${grp.t} mm · ${grp.SW}×${grp.SH} · Ausnutzung ${r(sh.util * 100)} %</div><svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${W + 4} ${H + 4}" class="cp">${g}</svg></div>`;
 }

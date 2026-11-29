@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=16';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=17';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -36,7 +36,7 @@ export function catOf(b) {
     case 'bedfront': return 'bedfront';
     case 'crown': return 'crown';
     case 'filler': return 'filler';
-    case 'back': return 'back';
+    case 'back': case 'oakback': return 'back';
     case 'steel': return 'steel';
   }
   if (b.bedPart && b.mat === 'frame') return 'batten';
