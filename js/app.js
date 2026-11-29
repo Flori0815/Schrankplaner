@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=27';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=27';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=27';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=27';
-import { renderSection, sectionRange } from './sections.js?v=27';
-import { evalBed, optimizeFixed } from './bedphys.js?v=27';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=27';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=27';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=28';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=28';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=28';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=28';
+import { renderSection, sectionRange } from './sections.js?v=28';
+import { ropeEval } from './bedphys.js?v=28';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=28';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=28';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -128,68 +128,51 @@ function restButtons(k, free) {
 }
 
 const kg = n => (n / 9.81);
-function handText(F) { return `${Math.abs(kg(F)).toFixed(1)} kg ${F > 0 ? 'halten (Bett will fallen)' : 'ziehen (Bett will zu)'}`; }
-function forceChart(crv, ang) {
-  const W = 300, H = 150, pad = 28, ys = crv.map(p => kg(p.Fhand));
-  const ymax = Math.max(10, ...ys.map(Math.abs)) * 1.1;
-  const X = a => pad + (W - pad - 6) * a / 90, Y = v => H / 2 - (H / 2 - 12) * v / ymax;
-  const pts = crv.map(p => `${X(p.a)},${Y(kg(p.Fhand))}`).join(' ');
-  const cur = crv.reduce((a, p) => Math.abs(p.a - ang) < Math.abs(a.a - ang) ? p : a, crv[0]);
-  let t = `<line x1="${pad}" y1="${Y(0)}" x2="${W - 6}" y2="${Y(0)}" class="zero"/><line x1="${pad}" y1="6" x2="${pad}" y2="${H - 6}" class="ax"/>`;
-  for (const a of [0, 30, 60, 90]) t += `<text x="${X(a)}" y="${H - 1}" text-anchor="middle">${a}°</text>`;
-  t += `<text x="2" y="${Y(ymax / 1.1) + 4}">+${Math.round(ymax / 1.1)}</text><text x="2" y="${Y(-ymax / 1.1) + 4}">−${Math.round(ymax / 1.1)}</text><text x="${pad + 4}" y="12">kg halten</text><text x="${pad + 4}" y="${H - 14}">kg ziehen</text>`;
-  t += `<polyline points="${pts}" class="ln"/><circle cx="${X(ang)}" cy="${Y(kg(evalNow(ang)))}" r="4" class="mk"/>`;
-  return `<svg viewBox="0 0 ${W} ${H}" class="fchart">${t}</svg>`;
+function handText(r) {
+  if (!r) return '–';
+  if (r.slack) return 'Seil lose – Bett von Hand ankippen';
+  if (r.noHold) return 'Seil kann nicht halten';
+  return `${kg(r.lift).toFixed(1)} kg hochziehen / ${kg(r.lower).toFixed(1)} kg ablassen`;
 }
-// Auslegung mit vorgegebener Feder: zwei Durchgänge (der zweite mit exakten Werten des neuen Aufbaus)
-function gasFixOptimize() {
-  const sp = S.bed.gasSpec || {}, g0 = S.bed.gas || {};
-  const spec = { n: g0.n || 2, prog: g0.prog || 1.3, F: +sp.F, stroke: +sp.stroke, Lext: +sp.Lext };
-  let res = null;
-  for (let pass = 0; pass < 2; pass++) {
-    const e = bedEl(); if (!e || !e.bed || !e.bed.optGeo) return;
-    res = optimizeFixed(e.bed.optGeo, spec, e.bed.optLim, res ? res.v : null);
-    const v = res.v, g = res.gas;
-    S.bed.axisAuto = false; S.bed.pivotH = Math.floor(v.za); S.bed.axisInset = Math.round(v.c);
-    S.bed.gas = { n: spec.n, prog: spec.prog, F: spec.F, stroke: spec.stroke, Lext: spec.Lext,
-      Ad: Math.round(v.aD - (e.bed.optGeo.D - Math.round(v.c))), Az: Math.round(v.aZ - Math.floor(v.za)),
-      BY: Math.round(-Math.round(v.c) + e.bed.optGeo.frontT + v.bY), BZ: Math.round(v.bZ), tuned: true, fixed: true };
-    if (spec.n >= 4) Object.assign(S.bed.gas, { Ad2: Math.round(v.aD2 - (e.bed.optGeo.D - Math.round(v.c))), Az2: Math.round(v.aZ2 - Math.floor(v.za)),
-      BY2: Math.round(-Math.round(v.c) + e.bed.optGeo.frontT + v.bY2), BZ2: Math.round(v.bZ2) });
-    normalize(S); sc = buildScene(S);
-  }
-  const e = bedEl(), worst = e ? Math.max(...e.bed.curve.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand))) / 9.81 : 0;
-  S.bed.gasOptOk = res.ok;
-  S.bed.gasOptMsg = res.ok
-    ? `Achse ${S.bed.pivotH} mm über Boden, ${S.bed.axisInset} mm hinter der Vorderkante · größte Handkraft ${worst.toFixed(1)} kg`
-    : `Keine Lösung ohne Verletzung gefunden (Boden, Deckel, Front, Federweg oder Federn untereinander). Beste gefundene Lage übernommen – Feder anders wählen (Hub/Länge).`;
+function forceChart(crv, ang, target) {
+  const W = 300, H = 150, pad = 28, fin = v => Number.isFinite(v) ? v : 0;
+  const ymax = Math.max(target * 1.3, 10, ...crv.map(p => fin(kg(p.lift)))) * 1.08;
+  const X = a => pad + (W - pad - 6) * a / 90, Y = v => H - 16 - (H - 28) * Math.min(v, ymax) / ymax;
+  const pl = k => crv.map(p => `${X(p.a)},${Y(fin(kg(p[k])))}`).join(' ');
+  let t = `<line x1="${pad}" y1="${Y(0)}" x2="${W - 6}" y2="${Y(0)}" class="zero"/><line x1="${pad}" y1="6" x2="${pad}" y2="${H - 16}" class="ax"/>`;
+  for (const a of [0, 30, 60, 90]) t += `<text x="${X(a)}" y="${H - 2}" text-anchor="middle">${a}°</text>`;
+  t += `<text x="2" y="${Y(ymax / 1.08) + 4}">${Math.round(ymax / 1.08)}</text><text x="2" y="${Y(0) + 4}">0</text><text x="${pad + 4}" y="12">kg am Bedienseil</text>`;
+  t += `<line x1="${pad}" y1="${Y(target)}" x2="${W - 6}" y2="${Y(target)}" class="zero" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(target) - 3}" text-anchor="end">Ziel ${target} kg</text>`;
+  t += `<polyline points="${pl('lift')}" class="ln"/><polyline points="${pl('lower')}" class="ln" style="opacity:.45"/>`;
+  const now = evalNow(ang);
+  if (now && !now.slack && Number.isFinite(now.lift)) t += `<circle cx="${X(ang)}" cy="${Y(kg(now.lift))}" r="4" class="mk"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="fchart">${t}</svg>`;
 }
 
 function bedEl() { return sc.elements.find(e => e.kind === 'bed'); }
-function evalNow(deg) { const e = bedEl(); return e && e.bed && e.bed.phys ? evalBed(e.bed.phys, e.bed.gas, deg).Fhand : 0; }
-function gasFields() {
-  const e = bedEl(); if (!e || !e.bed || !e.bed.phys) return '';
-  const B = e.bed, g = B.gas, ang = +S.view.bedAngle || 0, now = evalBed(B.phys, g, ang);
-  const worst = Math.max(...B.curve.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand)));
-  return `<b class="info">Gasdruckfedern & Handkraft</b>
-    ${selF('Anzahl Federn', 'bed.gas.n', [[2, '2 (1 je Seite)'], [4, '4 (2 je Seite)'], [0, 'keine']])}
-    ${num('Griffhöhe Bediener (eingeklappt)', 'bed.gripH', 10)}
-    ${g ? `${num('Kraft je Feder (N, ausgefahren)', 'bed.gas.F', 10)}${num('Progression (eingefahren/ausgefahren)', 'bed.gas.prog', 0.05)}
-    ${num('Anlenkung Schrank: vor (+) / hinter (−) Achse', 'bed.gas.Ad', 5)}${num('Anlenkung Schrank: über Achse', 'bed.gas.Az', 5)}
-    ${num('Anlenkung Bett: Y (zur Wand)', 'bed.gas.BY', 5)}${num('Anlenkung Bett: Z (entlang Bett)', 'bed.gas.BZ', 5)}
-    ${g.n >= 4 ? `<b class="info">2. Feder je Seite</b>${num('Schrank: vor (+) / hinter (−) Achse', 'bed.gas.Ad2', 5)}${num('Schrank: über Achse', 'bed.gas.Az2', 5)}
-    ${num('Bett: Y (zur Wand)', 'bed.gas.BY2', 5)}${num('Bett: Z (entlang Bett)', 'bed.gas.BZ2', 5)}` : ''}` : ''}
-    <div class="addrow"><button class="mini" data-act="gasopt">Federkraft + Anlenkung auslegen</button></div>
-    <b class="info">Vorgegebene Feder → Achse + Anlenkung suchen</b>
-    ${num('Kraft je Feder (N)', 'bed.gasSpec.F', 10)}${num('Hub (mm)', 'bed.gasSpec.stroke', 5)}${num('Ausfahrlänge (mm)', 'bed.gasSpec.Lext', 5)}
-    <div class="addrow"><button class="mini pri" data-act="gasfix">Achse + Anlenkung für diese Feder optimieren</button></div>
-    ${S.bed.gasOptMsg ? `<div class="${S.bed.gasOptOk ? 'info' : 'warn'}">${esc(S.bed.gasOptMsg)}</div>` : ''}
-    ${forceChart(B.curve, ang)}
+function evalNow(deg) { const e = bedEl(); return e && e.bed && e.bed.rope ? ropeEval(e.bed.phys, e.bed.rope, deg) : null; }
+function ropeFields() {
+  const e = bedEl(); if (!e || !e.bed || !e.bed.rope) return '';
+  const B = e.bed, R = B.rope, ang = +S.view.bedAngle || 0, now = evalNow(ang);
+  return `<b class="info">Seilzug mit Flaschenzug</b>
+    ${num('Seilanschlag am Bett (% der Bettlänge ab Achse)', 'bed.rope.pos', 5)}
+    ${selF('Flaschenzug: tragende Stränge (Übersetzung)', 'bed.rope.n', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16].map(n => [n, `${n}:1${n === R.nNeed ? ' (nötig)' : ''}`]))}
+    ${num('Wirkungsgrad je Rolle', 'bed.rope.eta', 0.01)}
+    ${num('Obere Umlenkrolle hinter Korpusvorderkante (0 = ganz hinten an der Rückwand)', 'bed.rope.pulleyBack', 10)}
+    ${num('Höhe Rollenfach über dem Bettkasten', 'bed.rope.boxH', 5)}${num('Ziel-Zugkraft (kg)', 'bed.rope.target', 0.5)}
+    ${forceChart(B.curve, ang, R.target)}
+    <div class="info">Linie kräftig: Bett hochziehen (Reibung gegen dich) · blass: Bett ablassen/halten (Reibung hilft)</div>
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
-    <span>bei ${Math.round(ang)}°: Moment Gewicht</span><b>${now.Mg.toFixed(0)} Nm</b><span>Moment Federn</span><b>${now.Ms.toFixed(0)} Nm</b>
-    <span>Handkraft am Griff</span><b>${handText(now.Fhand)}</b><span>größte Handkraft 0–80°</span><b>${kg(worst).toFixed(1)} kg</b>
-    ${g ? `<span>Feder: Ausfahrlänge / Hub</span><b>${Math.round(g.Lext)} / ${Math.round(g.stroke)} mm</b><span>Federlänge jetzt / Kraft</span><b>${now.Ls && now.Ls.length ? now.Ls.map(Math.round).join(' + ') : '–'} mm / ${Math.round(now.Fs)} N</b>` : ''}</div>
-    <div class="info">Anlenkpunkte relativ zur Achse. Federn sitzen im Spalt zwischen Doppler und Schrankseite. Bei 90° liegt das Bett auf den Füßen.</div>`;
+    <span>bei ${Math.round(ang)}°</span><b>${handText(now)}</b>
+    <span>größte Zugkraft hochziehen</span><b class="${kg(R.maxLift) > R.target + 0.05 ? 'warn' : ''}">${Number.isFinite(R.maxLift) ? kg(R.maxLift).toFixed(1) : '∞'} kg</b>
+    <span>größte Haltekraft ablassen</span><b>${Number.isFinite(R.maxLower) ? kg(R.maxLower).toFixed(1) : '∞'} kg</b>
+    <span>Stränge für ${R.target} kg</span><b>${R.nNeed ? `${R.nNeed}:1` : 'nicht erreichbar (Reibung)'}</b>
+    <span>Seilkraft je Bettseil max.</span><b>${Number.isFinite(R.maxW) ? kg(R.maxW / 2).toFixed(0) : '∞'} kg</b>
+    <span>Rollen im Seilweg</span><b>${R.k} (η = ${(+S.bed.rope.eta).toFixed(2)})</b>
+    <span>Weg loser Block (frei)</span><b class="${R.travel > R.freeRun ? 'warn' : ''}">${Math.round(R.travel)} mm (${Math.round(R.freeRun)} mm)</b>
+    <span>Bedienseil-Weg</span><b>${(R.handTravel / 1000).toFixed(1)} m</b>
+    ${R.pushTo > 0 ? `<span>von Hand ankippen bis</span><b>${R.pushTo}°</b>` : ''}</div>
+    <div class="info">Je Seite ein Seil an einer Öse oben an der Zarge, über eine Umlenkrolle im Rollenfach unter dem Deckel, dann waagerecht über dem Bettkasten zur Seilwaage am losen Block. Das Bedienseil kommt aus dem festen Block, läuft seitlich aus dem Korpus und über eine Rolle nach unten; feststellen mit Seilklemme.</div>`;
 }
 
 function bedFields() {
@@ -207,7 +190,7 @@ function bedFields() {
     ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
     ${num('Lattenrost höher setzen um', 'bed.raise', 5)}
     ${chk('Rückwand aussteifen (Riegel senkrecht + waagerecht)', 'bed.backStiff')}${S.bed.backStiff !== false ? num('Riegelbreite', 'bed.stiffW', 5) : ''}
-    ${gasFields()}
+    ${ropeFields()}
     <b class="info">Lage Bettkasten (eingeklappt)</b>
     ${chk('Automatisch: Fußende bündig mit Frontoberkante', 'bed.shiftAuto')}${S.bed.shiftAuto === false ? num('Bettkasten nach oben verschieben', 'bed.frameShift', 5) : ''}
     ${num('Matratze kg', 'bed.matKg')}${num('Lattenrost kg (je)', 'bed.rostKg')}
@@ -215,7 +198,7 @@ function bedFields() {
     ${el && el.bed ? `<span>Verschiebung Bettkasten</span><b>${r0(el.bed.shift)} mm (max. ${r0(el.bed.shiftMax)})</b><span>Front steht am Fußende frei über</span><b class="${el.bed.overhang > 50 ? 'warn' : ''}">${r0(el.bed.overhang)} mm</b><span>Achse über Boden / hinter Vorderkante</span><b>${r0(el.bed.axisZ)} / ${r0(el.bed.axisD)} mm</b><span>Bett ausgeklappt über Boden</span><b>${r0(el.bed.floorGap)} mm</b><span>Achse Länge / Gewicht</span><b>${r0(el.bed.rodL)} mm / ${el.bed.rodKg.toFixed(1)} kg</b><span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
     <span>Platz Zarge–Seite je Seite</span><b>${r0(el.bed.mech)} mm</b>${el.bedFronts ? `<span>Bettfronten</span><b>${el.bedFronts.map(r0).join(' / ')}</b>` : ''}
     <span>Ausladung</span><b>${r0(el.bed.openReach)} mm</b>${el.bed.passage !== undefined ? `<span>Durchgang offen</span><b>${r0(el.bed.passage)} mm</b>` : ''}` : ''}</div>
-    <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Gasdruckfedern als Hubhilfe nach Bettgewicht auslegen. Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
+    <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Hubhilfe: Seilzug mit Flaschenzug (unten). Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
 }
 
 // ---------------- Inspektor ----------------
@@ -459,7 +442,6 @@ function onChange(e) {
     if (v === 'pax' && !sec.size) sec.size = 50;
     if (v === 'custom') sec.items = sec.items.filter(i => INTERIOR[i.type].own);
   }
-  if (path === 'bed.gas.n') S.bed.gas.tuned = false;   // neue Federanzahl -> neu auslegen
   if (path.startsWith('view.')) { saveLocal(S); renderView(); return; }
   if (path.startsWith('cut.') || path.startsWith('prices.')) { fplan = frontPlan(S, sc); splan = sheetPlan(S, sc); saveLocal(S); renderView(); return; }
   renderAll();
@@ -549,8 +531,6 @@ document.addEventListener('click', e => {
     case 'doors3d': doorsOpen = !doorsOpen; v3d && v3d.setDoors(doorsOpen); renderToolbar(); return;
     case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
-    case 'gasopt': S.bed.gas = { n: S.bed.gas ? S.bed.gas.n : 2, prog: S.bed.gas ? S.bed.gas.prog : 1.3 }; S.bed.gasOptMsg = ''; break;
-    case 'gasfix': gasFixOptimize(); break;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
     case 'hidedoors': if (v3d) { v3d.showDoors = !v3d.showDoors; v3d.update(S, sc, sel); } return;
     case 'csv': return downloadCSV(b.dataset.what);
@@ -604,7 +584,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=27').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=28').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

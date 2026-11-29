@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=27';
-import { CAT, catOf } from './sections.js?v=27';
+import { MAT, profileParts } from './svg2d.js?v=28';
+import { CAT, catOf } from './sections.js?v=28';
 
 export class View3D {
   constructor(el, onPick) {
@@ -174,12 +174,11 @@ export class View3D {
       }
       piv.add(legs); piv.userData.legs = legs;
       grp.add(piv); this.root.add(grp); this.beds.push(piv);
-      // Gasdruckfedern: Zylinder (Körper + Kolbenstange) zwischen Schrank- und Bettpunkt
-      if (bed.gas) for (const st of bed.gas.sets || [bed.gas]) for (const x of bed.gas.xs) {
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 1, 16), this.mat('#374151', { metalness: 0.6, roughness: 0.4 }));
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 1, 12), this.mat('#d1d5db', { metalness: 0.9, roughness: 0.2 }));
-        grp.add(body); grp.add(rod);
-        this.springs.push({ body, rod, x: bed.uc + x, A: [bed.dp + st.Ad, bed.hp + st.Az], B: [st.BY, st.BZ], hp: bed.hp, dp: bed.dp, stroke: bed.gas.stroke });
+      // Seile: Bett-Anschlag → obere Umlenkrolle (je Seite)
+      if (bed.rope) for (const x of bed.rope.xs) {
+        const line = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 1, 8), this.mat('#dc2626', { roughness: 0.8 }));
+        grp.add(line);
+        this.springs.push({ line, x: bed.uc + x, A: [bed.dp + bed.rope.P[0], bed.hp + bed.rope.P[1]], B: bed.rope.B, hp: bed.hp, dp: bed.dp });
       }
       if (bed.id === selId) {
         selBox = selBox || new THREE.Box3();
@@ -200,10 +199,8 @@ export class View3D {
       const dB = -sp.B[0] * Math.cos(th) + sp.B[1] * Math.sin(th), zB = sp.B[0] * Math.sin(th) + sp.B[1] * Math.cos(th);
       const a = new THREE.Vector3(sp.x, sp.A[1], sp.A[0]), b = new THREE.Vector3(sp.x, sp.hp + zB, sp.dp + dB);
       const len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
-      const bodyL = Math.max(10, len - sp.stroke * 0.9);   // Körper am Schrankpunkt, Stange zum Bett
-      const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
-      sp.body.scale.set(1, bodyL, 1); sp.body.quaternion.copy(q); sp.body.position.copy(a.clone().add(dir.clone().multiplyScalar(bodyL / 2)));
-      sp.rod.scale.set(1, len - bodyL, 1); sp.rod.quaternion.copy(q); sp.rod.position.copy(a.clone().add(dir.clone().multiplyScalar(bodyL + (len - bodyL) / 2)));
+      sp.line.scale.set(1, len, 1); sp.line.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(up, dir));
+      sp.line.position.copy(a.clone().add(b).multiplyScalar(0.5));
     }
   }
   tick() {

@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=27';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=28';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -169,11 +169,11 @@ export function renderSection(s, sc, el, type, pos) {
       const [x0, x1] = H(a);
       g += `<rect x="${x0}" y="${-a.p.z1}" width="${x1 - x0}" height="${a.p.z1 - a.p.z0}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</rect>`;
     }
-    // Gasdruckfedern (seitlich) im Querschnitt
-    if (type === 'quer') for (const gl of sc.gasLines || []) {
+    // Seilzug (seitlich neben dem Bettkasten) im Querschnitt
+    if (type === 'quer') for (const gl of sc.ropeLines || []) {
       if (gl.view !== view) continue;
       const a = proj(s, view, gl.a[0], gl.a[1]), b2 = proj(s, view, gl.b[0], gl.b[1]);
-      g += `<line x1="${a[1]}" y1="${-gl.a[2]}" x2="${b2[1]}" y2="${-gl.b[2]}" class="gasline"><title>Gasdruckfeder (seitlich, vor/hinter der Schnittebene)</title></line><circle cx="${a[1]}" cy="${-gl.a[2]}" r="9" class="gaspt"/><circle cx="${b2[1]}" cy="${-gl.b[2]}" r="9" class="gaspt"/>`;
+      g += `<line x1="${a[1]}" y1="${-gl.a[2]}" x2="${b2[1]}" y2="${-gl.b[2]}" class="ropeline"><title>Seil Bett → obere Umlenkrolle (seitlich, vor/hinter der Schnittebene)</title></line><circle cx="${a[1]}" cy="${-gl.a[2]}" r="9" class="ropept"/><circle cx="${b2[1]}" cy="${-gl.b[2]}" r="22" class="ropept"/>`;
     }
     // Maßketten für das gewählte Element
     const mine = cut.filter(a => a.b.elemId === el.id);
