@@ -1,9 +1,9 @@
-import { INTERIOR } from './catalog.js?v=16';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=16';
+import { INTERIOR } from './catalog.js?v=17';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=17';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
-  mpx: ['#e6cc9f', '#8a6a3a'], endclad: ['#f3f2ee', '#777'], steel: ['#6b7280', '#1f2937'], back: ['#f1e4c8', '#b39a6e'], frame: ['#c9a873', '#7d6238'], filler: ['#e9d4aa', '#8a6a3a'],
+  mpx: ['#e6cc9f', '#8a6a3a'], oak: ['#c69455', '#6f4a22'], oakback: ['#d8b783', '#7a5a30'], endclad: ['#f3f2ee', '#777'], steel: ['#6b7280', '#1f2937'], back: ['#f1e4c8', '#b39a6e'], frame: ['#c9a873', '#7d6238'], filler: ['#e9d4aa', '#8a6a3a'],
   crown: ['#dcc08f', '#7d6238'], bedfront: ['#dcc093', '#7d6238'], rost: ['#c49a5c', '#7d5a2a'], mattress: ['#e7ecf2', '#9aa6b4'],
 };
 const f1 = v => Math.round(v);

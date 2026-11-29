@@ -1,7 +1,8 @@
-import { HINGES, MISC, DOOR_STYLES } from './catalog.js?v=16';
+import { HINGES, MISC, DOOR_STYLES } from './catalog.js?v=17';
 
 const r = v => Math.round(v);
 
+export const MATNAME = { mpx: 'Multiplex Birke', frame: 'Multiplex Birke', filler: 'Multiplex Birke', bedfront: 'Multiplex Birke', crown: 'Multiplex Birke', back: 'Rückwand (Multiplex/HDF)', oak: 'Eiche massiv (Leimholz)', oakback: 'Rückwand Eiche furniert' };
 export function cutList(sc) {
   const map = new Map();
   for (const b of sc.boxes) {
@@ -11,18 +12,22 @@ export function cutList(sc) {
     let ti = 0, best = Infinity;
     ext.forEach((e, i) => { const dd = Math.abs(e - b.cut.t); if (dd < best) { best = dd; ti = i; } });
     const rest = ext.filter((_, i) => i !== ti).sort((a, c) => c - a);
-    const key = `${b.cut.name}|${r(rest[0])}|${r(rest[1])}|${b.cut.t}`;
+    const mat = MATNAME[b.mat] || 'Multiplex Birke';
+    let L = r(rest[0]), W = r(rest[1]), name = b.cut.name, notch = null;
+    if (b.lshape) {   // L-Teil: Hauptteil + angeformte Ecke
+      W = r(rest[1] + b.lshape.addW);
+      notch = { len: r(L - b.lshape.earLen), w: r(b.lshape.addW) };
+      name = `${name} – Ecke ${r(b.lshape.earLen)}×${r(b.lshape.addW)}, Ausschnitt ${notch.len}×${notch.w}`;
+    }
+    const key = `${name}|${L}|${W}|${b.cut.t}|${mat}`;
     const e = map.get(key);
-    if (e) e.qty++; else map.set(key, { name: b.cut.name, L: r(rest[0]), W: r(rest[1]), t: b.cut.t, qty: 1 });
+    if (e) e.qty++; else map.set(key, { name, L, W, t: b.cut.t, mat, qty: 1, notch });
   }
-  const rows = [...map.values()].sort((a, b) => b.t - a.t || a.name.localeCompare(b.name) || b.L - a.L);
+  const rows = [...map.values()].sort((a, b) => a.mat.localeCompare(b.mat) || b.t - a.t || a.name.localeCompare(b.name) || b.L - a.L);
   const area = {};
-  for (const x of rows) area[x.t] = (area[x.t] || 0) + x.L * x.W * x.qty / 1e6;
-  const sheets = {};
-  for (const t in area) sheets[t] = Math.ceil(area[t] * 1.2 / (2.5 * 1.25));
-  return { rows, area, sheets };
+  for (const x of rows) { const k = `${x.mat} ${x.t} mm`; area[k] = (area[k] || 0) + (x.L * x.W - (x.notch ? x.notch.len * x.notch.w : 0)) * x.qty / 1e6; }
+  return { rows, area };
 }
-
 export function priceKey(row) { return row.key || (row.art && row.art !== '–' && row.art !== '' ? `art:${row.art}` : `name:${row.name}`); }
 
 export function shopList(sc, s, fplan, splan) {
@@ -56,7 +61,7 @@ export function shopList(sc, s, fplan, splan) {
     if (n) rows.push({ group: 'Fronten', name: `${style.name} Tür ${nom}×${sk} cm – für Zuschnitt (Zierleiste/Wange, siehe Schnittplan)`, art: style.art[`${nom}x${sk}`] || '–', qty: n, door: true, cutDoor: true });
   }
   // Platten aus dem Plattenschnittplan
-  if (splan) for (const g of splan) rows.push({ group: 'Platten', name: g.t === +s.mat.backT ? `Rückwandplatte ${g.t} mm (Multiplex/HDF), ${g.SW}×${g.SH} mm` : `Multiplex Birke ${g.t} mm, ${g.SW}×${g.SH} mm`, art: '', qty: g.sheets.length, key: `sheet:${g.t}:${g.SW}x${g.SH}` });
+  if (splan) for (const g of splan) rows.push({ group: 'Platten', name: `${g.mat} ${g.t} mm, ${g.SW}×${g.SH} mm`, art: '', qty: g.sheets.length, key: g.mat === 'Multiplex Birke' ? `sheet:${g.t}:${g.SW}x${g.SH}` : `sheet:${g.mat}:${g.t}:${g.SW}x${g.SH}` });
   // Preise
   const P = s.prices || {}, items = P.items || {};
   for (const row of rows) {

@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 6,
+    version: 7,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -52,19 +52,20 @@ export function defaultState() {
       plateHalf: 16,           // Montageplatte: Schrauben ±16 mm um Topfmitte
     },
     corners: {
-      left: 'L', right: 'blindBack',   // 'L' | 'blindBack' | 'blindFlank' | 'none'
+      left: 'L', right: 'dock',   // 'L' | 'blindBack' | 'blindFlank' | 'none'
       open: 525,               // Öffnung L-Eck (wie PAX Eckanbauelement 52,5)
       blindOpen: 500,          // Öffnung Blindeck-Korpus (Altwert)
       blindOpenL: 500, blindOpenR: 500,  // Öffnung Blindeck je Seite (500 = 1 PAX-Tür)
       filler: 30,              // Passleiste Ecke (0 = Flanke direkt an den Korpus geschraubt)
       shelves: 4,              // Böden im Eckkorpus
       fillerL: 30, fillerR: 30, openL: 525, openR: 525, shelvesL: 4, shelvesR: 4,   // je Ecke
+      adaptL: true, adaptR: true,   // Flanke angestellt: Hauptwand-Korpus anpassen
     },
     runs: {
       left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, endCladding: true, sections: [] },
       back:  { depth: 580, align: 'start', autoFiller: true, sections: [
         { id: uid(), type: 'pax', size: 100, doors: true, hinge: 'L', preset: 'shirts' },
-        { id: uid(), type: 'pax', size: 50, doors: true, hinge: 'R', preset: 'shelves' },
+        { id: uid(), type: 'pax', size: 50, doors: false, hinge: 'R', material: 'oak', preset: 'shelves' },   // offenes Regal aus Eiche
       ] },
       right: { depth: 580, align: 'start', autoFiller: false, endCladding: true, sections: [
         { id: uid(), type: 'bed' },
@@ -91,7 +92,7 @@ export function defaultState() {
       matKg: 28, rostKg: 9,
     },
     view: { frontMode: 'doors', cutZ: 1000 },
-    cut: { kerf: 4, sheetW: 2500, sheetH: 1250, rotate: true },   // Schnittplan
+    cut: { kerf: 4, sheetW: 2500, sheetH: 1250, oakW: 2400, oakH: 600, rotate: true },   // Schnittplan (Eiche: Leimholzplatte)
     prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
   };
 }
@@ -105,7 +106,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -125,6 +126,18 @@ export function migrate(s) {
     const c = s.corners || {};
     for (const k of ['filler', 'open', 'shelves']) { if (c[k] !== undefined) { c[k + 'L'] = c[k]; c[k + 'R'] = c[k]; } }
     if (s.bed) { const f = s.bed.sideFlush !== false; s.bed.flushCorner = f; s.bed.flushEnd = f; delete s.bed.sideFlush; }
+  }
+  if (s.version === 6) {
+    // Ecke rechts: Flanke angestellt mit Korpus-Anpassung; kleinstes Element der Hauptwand: offen, Eiche
+    s.version = 7;
+    s.corners.right = 'dock'; s.corners.adaptR = true; s.corners.adaptL = true;
+    const secs = (s.runs.back.sections || []).filter(x => x.type === 'pax' || x.type === 'custom');
+    const wOf = x => x.type === 'pax' ? x.size * 10 : x.innerW;
+    const small = secs.sort((a, b) => wOf(a) - wOf(b))[0];
+    if (small && secs.length > 1) {
+      small.doors = false; small.material = 'oak';
+      if (small.items) small.items.forEach(i => { if (i.type === 'shelf' || i.type === 'glass') i.type = 'ownShelf'; });
+    }
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {

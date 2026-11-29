@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=16';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=16';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=16';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=16';
-import { renderSection, sectionRange } from './sections.js?v=16';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=16';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=16';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=17';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=17';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=17';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=17';
+import { renderSection, sectionRange } from './sections.js?v=17';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=17';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=17';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -175,6 +175,7 @@ function renderInspector() {
     if (sec.type === 'bed') h += `<div class="info">Klappbett-Parameter links unter „Klappbett“.</div>${bedFields()}`;
     if (sec.type === 'pax' || sec.type === 'custom') {
       h += selF('Typ', `${p}.type`, [['pax', 'PAX-Raster (KOMPLEMENT passt)'], ['custom', 'Sonderbreite (Eigenbau-Innenleben)']]);
+      h += selF('Werkstoff Korpus', `${p}.material`, [['mpx', 'Multiplex Birke'], ['oak', 'Eiche massiv (Einleger aus Eiche)']]);
       if (sec.type === 'pax') h += selF('Breite', `${p}.size`, [[50, '50 cm'], [75, '75 cm'], [100, '100 cm']]);
       else h += `<div class="f"><label>Außenbreite</label><input type="number" data-path="${p}.outer" data-outer="1" value="${r0(el.u1 - el.u0)}"></div>` + num('Innenbreite', `${p}.innerW`);
       h += chk('Türen', `${p}.doors`);
@@ -223,7 +224,7 @@ function renderToolbar() {
       <button data-act="zreset">Zoom zurücksetzen</button>`;
   }
   else if (tab === 'drill') tb.innerHTML = `<label>Seitenwand <select id="drillsel">${drills.map((d, i) => `<option value="${i}" ${i === drillSel ? 'selected' : ''}>${esc(d.label)} – ${d.side === 'L' ? 'linke' : 'rechte'} Seite</option>`).join('')}</select></label><button data-act="zreset">Zoom zurücksetzen</button><button data-act="csv" data-what="drill">CSV</button>`;
-  else if (tab === 'plan') tb.innerHTML = `<label>Platte <input type="number" data-path="cut.sheetW" value="${S.cut.sheetW}" style="width:70px"> × <input type="number" data-path="cut.sheetH" value="${S.cut.sheetH}" style="width:70px"> mm</label><label>Sägefuge <input type="number" data-path="cut.kerf" value="${S.cut.kerf}" style="width:55px"> mm</label><label><input type="checkbox" data-path="cut.rotate" ${S.cut.rotate ? 'checked' : ''}> Teile drehen (ohne Maserrichtung)</label><button data-act="print">Drucken</button>`;
+  else if (tab === 'plan') tb.innerHTML = `<label>Platte <input type="number" data-path="cut.sheetW" value="${S.cut.sheetW}" style="width:70px"> × <input type="number" data-path="cut.sheetH" value="${S.cut.sheetH}" style="width:70px"> mm</label><label>Eiche <input type="number" data-path="cut.oakW" value="${S.cut.oakW}" style="width:70px"> × <input type="number" data-path="cut.oakH" value="${S.cut.oakH}" style="width:60px"> mm</label><label>Sägefuge <input type="number" data-path="cut.kerf" value="${S.cut.kerf}" style="width:55px"> mm</label><label><input type="checkbox" data-path="cut.rotate" ${S.cut.rotate ? 'checked' : ''}> Teile drehen (ohne Maserrichtung)</label><button data-act="print">Drucken</button>`;
   else tb.innerHTML = `<button data-act="csv" data-what="cut">Zuschnitt CSV</button><button data-act="csv" data-what="shop">Einkauf CSV</button><button data-act="print">Drucken</button>`;
 }
 
@@ -283,7 +284,7 @@ function renderPlan() {
   h += `<h3>Plattenzuschnitt Multiplex / Rückwand</h3><div class="info">Optimiert (MaxRects, kleinster Restabstand), Sägefuge ${S.cut.kerf} mm${S.cut.rotate ? ', Teile gedreht wo günstiger' : ''}. Mauszeiger auf ein Teil zeigt den Namen.</div>`;
   for (const g of splan) {
     const area = g.sheets.reduce((a, sh) => a + sh.items.reduce((b, it) => b + it.w * it.h, 0), 0) / 1e6;
-    h += `<h3>${g.t} mm – ${g.sheets.length} Platte(n) ${g.SW}×${g.SH}, Teilefläche ${area.toFixed(2)} m², Ausnutzung ${Math.round(area / (g.sheets.length * g.SW * g.SH / 1e6) * 100)} %</h3>`;
+    h += `<h3>${esc(g.mat)} ${g.t} mm – ${g.sheets.length} Platte(n) ${g.SW}×${g.SH}, Teilefläche ${area.toFixed(2)} m², Ausnutzung ${Math.round(area / (g.sheets.length * g.SW * g.SH / 1e6) * 100)} %</h3>`;
     if (g.split.length) h += `<div class="note">Größer als die Platte, daher geteilt: ${g.split.map(p => `${esc(p.name)} ${Math.round(p.w)}×${Math.round(p.h)} → ${p.n} Teile`).join('; ')}. Stoß auf Leiste/Mittelsteg setzen oder größere Platten verwenden.</div>`;
     h += `<div class="cp-grid">${g.sheets.map((sh, i) => renderSheet(g, sh, i)).join('')}</div>`;
   }
@@ -299,7 +300,7 @@ function renderLists() {
     <table><tr><th>Anz.</th><th>Artikel</th><th>Art.-Nr.</th><th>Einzelpreis €</th><th>Summe</th><th>Hinweis</th></tr>${sl.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td>${esc(x.art)}</td><td class="n">${x.fixed ? (x.unit ? eur(x.unit) : '–') : `<input type="number" step="0.01" min="0" data-price="${esc(x.pkey)}" value="${x.unit ?? ''}" placeholder="Preis" style="width:90px">`}</td><td class="n">${x.sum !== null ? eur(x.sum) : ''}</td><td>${esc(x.note || '')}</td></tr>`).join('')}</table>
     <div class="note">Front-Preis gilt für alle PAX-Türen (50/25) inkl. Scharnier, auch für Türen, die zugeschnitten werden. Andere Preise trägst du einmal ein, sie werden gespeichert. Artikelnummern aus der IKEA-Kaufhilfe 10/2026.</div>
     <h3>Zuschnittliste Multiplex / Rückwand</h3><div class="info">Maße in mm, L × B. Plattenbedarf siehe Reiter „Schnittplan“.</div>
-    <table><tr><th>Anz.</th><th>Teil</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
+    <table><tr><th>Anz.</th><th>Teil</th><th>Werkstoff</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td>${esc(x.mat)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
   view.innerHTML = h;
 }
 
@@ -460,7 +461,7 @@ function download(name, text, type) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function downloadCSV(what) {
-  if (what === 'cut') download('zuschnitt.csv', toCSV(cutList(sc).rows, [['qty', 'Anzahl'], ['name', 'Teil'], ['L', 'Länge'], ['W', 'Breite'], ['t', 'Stärke']]), 'text/csv');
+  if (what === 'cut') download('zuschnitt.csv', toCSV(cutList(sc).rows, [['qty', 'Anzahl'], ['name', 'Teil'], ['mat', 'Werkstoff'], ['L', 'Länge'], ['W', 'Breite'], ['t', 'Stärke']]), 'text/csv');
   else if (what === 'shop') download('einkauf.csv', toCSV(shopList(sc, S, fplan, splan), [['qty', 'Anzahl'], ['name', 'Artikel'], ['art', 'Artikelnr.'], ['unit', 'Einzelpreis'], ['sum', 'Summe'], ['group', 'Gruppe'], ['note', 'Hinweis']]), 'text/csv');
   else {
     const rows = [];
@@ -473,7 +474,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=16').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=17').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
