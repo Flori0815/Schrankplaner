@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=44';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=46';
 
 const r = v => Math.round(v);
 
@@ -64,14 +64,23 @@ export function shopList(sc, s, fplan, splan) {
     let key, name = b.name, group = b.group, art = b.art, needHinge = null;
     const door = isDoorRow(b);
     if (door) {
-      // Scharniere braucht nur die Schranktür; Bettfront, Wange, Zuschnitt, Aufsatz nicht
+      // Jede Türgröße gibt es als eigenen Artikel mit und ohne Scharniere: Schranktüren mit,
+      // Bettfront, Abschlusswange, Zuschnitt und Aufsatz ohne. Unbekannte Artikelnummern trägt man in der Liste ein.
       needHinge = usageOf(b) === 'Schranktür';
       const m = name.match(/(\d+)×(\d+) cm/) || name.match(/(\d+)×(\d+)/);
-      const set = m && style.artSet && style.artSet[`${m[1]}x${m[2]}`];
-      if (set) art = needHinge ? set.hinge : set.bare;
-      name = m ? `${style.name} Tür ${m[1]}×${m[2]} cm${set ? (needHinge ? ' mit Scharnieren' : ' ohne Scharniere') : ''}` : name.replace(/^Bettfront: /, '');
+      const size = m ? `${m[1]}x${m[2]}` : '?';
+      const aKey = `${s.doorStyle}|${size}|${needHinge ? 'h' : 'b'}`;
+      const own = ((s.prices || {}).arts || {})[aKey];
+      art = own || (needHinge ? ((style.artHinge || {})[size] || '') : ((style.art || {})[size] || ''));
+      name = m ? `${style.name} Tür ${m[1]}×${m[2]} cm ${needHinge ? 'mit Scharnieren' : 'ohne Scharniere'}` : name.replace(/^Bettfront: /, '');
       group = 'Fronten';
-      if (!set) needHinge = null;   // ein Artikel für beides (Preis wie mit Scharnier)
+      const key0 = 'door:' + aKey;
+      let e = map.get(key0);
+      if (!e) { e = { ...b, name, group, art: art || '', artKey: aKey, artMissing: !art, size, qty: 0, uses: {}, door: true, needHinge }; map.set(key0, e); }
+      e.qty += b.qty;
+      if (b.cutDoor) e.cutDoor = (e.cutDoor || 0) + b.qty;
+      const u = usageOf(b); if (u) e.uses[u] = (e.uses[u] || 0) + b.qty;
+      return;
     }
     if (validArt(art)) {
       key = 'art:' + art;
@@ -104,7 +113,7 @@ export function shopList(sc, s, fplan, splan) {
   const H = HINGES[s.concept];
   const rows = [...map.values()];
   // Scharniere nur, wenn die Schranktüren nicht als Artikel „mit Scharnieren“ gekauft werden
-  const hingeIncl = style.artSet && style.artSet[`50x${sk}`];
+  const hingeIncl = true;   // Schranktüren als Artikel „mit Scharnieren“
   if (mainDoors && !hingeIncl) rows.push({ group: 'Scharniere', name: H.name, art: H.art, qty: mainDoors, note: `1 Pack je Tür (${mainDoors * H.pack} Scharniere)` });
   if (single) {
     const packs = Math.ceil(single / 3);
@@ -125,9 +134,12 @@ export function shopList(sc, s, fplan, splan) {
   for (const row of rows) {
     const isDoor = row.door || (row.group === 'Fronten' && /Tür/.test(row.name)) || /^Bettfront/.test(row.name);
     if (isDoor) {
-      const withH = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0;
-      if (row.needHinge === false) { row.unit = P.doorBare !== undefined && P.doorBare !== '' ? +P.doorBare : withH; row.note = (row.note ? row.note + ' · ' : '') + 'ohne Scharniere'; }
-      else { row.unit = withH; row.note = (row.note ? row.note + ' · ' : '') + (row.needHinge ? 'inkl. Scharniere' : row.cutDoor && row.cutDoor === row.qty ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); }
+      const has = v => v !== undefined && v !== null && v !== '';
+      const is25 = /^25x/.test(row.size || '') || / 25×/.test(row.name);
+      const price = row.needHinge === false ? (is25 ? P.door25Bare : P.doorBare) : (is25 ? P.door25 : P.door);
+      row.unit = has(price) ? +price : (is25 && row.needHinge !== false && has(P.door) ? +P.door : null);
+      if (row.artMissing) row.note = (row.note ? row.note + ' · ' : '') + 'Art.-Nr. eintragen';
+      if (row.unit === null) row.note = (row.note ? row.note + ' · ' : '') + 'Preis oben eintragen';
       row.fixed = true; row.promo = true;
     }
     else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontartikel „mit Scharnieren“ enthalten'; row.fixed = true; }
