@@ -79,6 +79,7 @@ export function defaultState() {
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
       gripH: 1800,             // Griffhöhe des Bedieners (eingeklappt)
       gas: { n: 2, prog: 1.3 }, // Gasdruckfedern (werden automatisch ausgelegt)
+      gasSpec: { F: 1500, stroke: 250, Lext: 600 },   // vorgegebene Feder für die Auslegung von Achse + Anlenkung
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,

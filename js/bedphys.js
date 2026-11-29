@@ -90,3 +90,97 @@ export function optimize(phys, base, lim, Fmax = 2500) {
   }
   return { gas: best.g, score: best.s };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Auslegung für eine VORGEGEBENE Feder (Kraft, Hub, Ausfahrlänge): gesucht werden Achshöhe,
+// Achsabstand hinter der Korpusvorderkante und beide Anlenkpunkte.
+// geo (aus dem Aufbau): Bett-Eckpunkte bei Referenzachse (za0, c0), Front-Rechteck, Schrankmaße.
+// Bettkoordinaten verschieben sich mit der Achse: Y' = Y − (c − c0) für alle Teile;
+// die Fronten hängen an der festen Türhöhe: Z' = Z − (za − za0); der Rahmen hängt an der Achse.
+// ---------------------------------------------------------------------------------------------
+const toBed = (d, z, th) => [-d * Math.cos(th) + z * Math.sin(th), d * Math.sin(th) + z * Math.cos(th)];
+
+function segHitsRect(p, q, r) {   // Strecke p-q (Y,Z) schneidet Rechteck r {Y0,Y1,Z0,Z1}? (Liang-Barsky)
+  let t0 = 0, t1 = 1;
+  const dx = q[0] - p[0], dy = q[1] - p[1];
+  for (const [pp, qq] of [[-dx, p[0] - r.Y0], [dx, r.Y1 - p[0]], [-dy, p[1] - r.Z0], [dy, r.Z1 - p[1]]]) {
+    if (Math.abs(pp) < 1e-9) { if (qq < 0) return false; continue; }
+    const t = qq / pp;
+    if (pp < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return t0 < t1;
+}
+
+export function fixedSpringEval(geo, spec, v) {
+  // v: { za, c, aD, aZ, bY, bZ } (aD/aZ: Schrankpunkt absolut ab Schrank-Hinterkante/Boden; bY ab Innenseite Bodenplatte)
+  const dc = v.c - geo.c0, dz = v.za - geo.za0, da = geo.D - v.c;
+  const gas = { n: spec.n, F: spec.F, prog: spec.prog, Lext: spec.Lext, stroke: spec.stroke,
+    Ad: v.aD - da, Az: v.aZ - v.za, BY: -v.c + geo.frontT + v.bY, BZ: v.bZ };
+  const phys = { mass: geo.mass, Yc: geo.Yc - dc, Zc: geo.Zc - dz * geo.mClad / geo.mass, gripY: -(v.c + geo.doorT), gripZ: geo.gripH - v.za, za: v.za };
+  const m = 10;   // Sicherheitsabstand Feder/Beschlag – Front
+  const clad = { Y0: -(v.c + geo.doorT) - m, Y1: -v.c + m, Z0: geo.clad.Z0 - dz - m, Z1: geo.clad.Z1 - dz + m };
+  let bad = 0;
+  for (let a = 0; a <= 90; a += 1) {
+    const th = a * Math.PI / 180, s = Math.sin(th), c = Math.cos(th);
+    if (a % 5 === 0) for (const [Y, Z, isClad] of geo.pts) {
+      const Yp = Y - dc, Zp = isClad ? Z - dz : Z, z = v.za + Yp * s + Zp * c;
+      if (z < geo.floorGap) bad += geo.floorGap - z;                        // Fußboden
+      if (!isClad && z > geo.zTop) bad += z - geo.zTop;                      // Deckel
+      if (isClad && z > geo.zCrown) bad += z - geo.zCrown;                   // Zierleiste
+    }
+    const [dB, zB] = [-gas.BY * c + gas.BZ * s, gas.BY * s + gas.BZ * c];
+    if (v.za + zB < 15) bad += 15 - (v.za + zB);
+    const L = Math.hypot(dB - gas.Ad, zB - gas.Az);
+    if (L > spec.Lext - 2) bad += L - (spec.Lext - 2);                          // Feder überdehnt (2 mm Reserve)
+    if (L < spec.Lext - spec.stroke + 2) bad += spec.Lext - spec.stroke + 2 - L;  // Feder auf Block (2 mm Reserve)
+    const A = toBed(gas.Ad, gas.Az, th);
+    if (segHitsRect(A, [gas.BY, gas.BZ], clad)) bad += 50;                    // Feder im Bereich der Front
+  }
+  const c = curve(phys, gas, 5);
+  let worst = 0;
+  for (const p of c) if (p.a <= 80) worst = Math.max(worst, Math.abs(p.Fhand));
+  let pen = 0;
+  if (c[0].Fhand > 0) pen += 5 * c[0].Fhand;
+  if (c[c.length - 1].Fhand < -30) pen += 5 * (-30 - c[c.length - 1].Fhand);
+  return { ok: bad === 0, score: worst + pen + bad * 100, worst, gas, phys };
+}
+
+export function optimizeFixed(geo, spec, lim, start = null) {
+  let rnd = 98765;
+  const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  const keys = ['za', 'c', 'aD', 'aZ', 'bY', 'bZ'];
+  const clamp = (k, x) => Math.max(lim[k][0], Math.min(lim[k][1], x));
+  const sample = () => Object.fromEntries(keys.map(k => [k, lim[k][0] + rand() * (lim[k][1] - lim[k][0])]));
+  const refine = (cur, iters, step) => {
+    for (let it = 0; it < iters; it++) {
+      const k = keys[it % keys.length], span = lim[k][1] - lim[k][0];
+      const v = { ...cur.v, [k]: clamp(k, cur.v[k] + (rand() * 2 - 1) * span * 0.2 * step) };
+      const r = fixedSpringEval(geo, spec, v);
+      if (r.score < cur.r.score) cur = { v, r };
+      if (it % 300 === 299) step *= 0.6;
+    }
+    return cur;
+  };
+  let best;
+  if (start) {
+    // Nachlauf: nur lokal um die vorige Lösung verfeinern
+    const v0 = Object.fromEntries(keys.map(k => [k, clamp(k, start[k])]));
+    best = refine({ v: v0, r: fixedSpringEval(geo, spec, v0) }, 1500, 0.15);
+  } else {
+    // viele unabhängige Starts (je bester von 1200 Zufallspunkten), jeweils lokal verfeinert
+    for (let st = 0; st < 16; st++) {
+      let cur = null;
+      for (let i = 0; i < 1200; i++) { const v = sample(), r = fixedSpringEval(geo, spec, v); if (!cur || r.score < cur.r.score) cur = { v, r }; }
+      cur = refine(cur, 2000, 1);
+      if (!best || cur.r.score < best.r.score) best = cur;
+    }
+  }
+  // auf ganze Millimeter wie in der Eingabe (Achshöhe abrunden: eingeklappt nie höher als geprüft)
+  const q = x => {
+    const za = Math.floor(x.za), c = Math.round(x.c), da = geo.D - c;
+    return { za, c, aD: Math.round(x.aD - da) + da, aZ: Math.round(x.aZ - za) + za,
+      bY: Math.round(-c + geo.frontT + x.bY) + c - geo.frontT, bZ: Math.round(x.bZ) };
+  };
+  const vq = q(best.v), rq = fixedSpringEval(geo, spec, vq);
+  return rq.ok || !best.r.ok ? { v: vq, ...rq } : { v: best.v, ...best.r };
+}
