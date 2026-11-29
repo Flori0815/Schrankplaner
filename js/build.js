@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=15';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=16';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -123,7 +123,8 @@ export function cornerExt(s, side) {
   const Db = s.runs.back.depth, Df = s.runs[side].depth;
   switch (type) {
     case 'L': return { back: Df + C.open, flank: Db + C.open };
-    case 'blindBack': return { back: Df + C.filler + blindOpen(s, side), flank: Db + C.filler };
+    // Türöffnung des Blindecks beginnt frühestens an der Frontebene der Flanke (Korpus + Türstärke)
+    case 'blindBack': case 'dock': return { back: Df + Math.max(C.filler, s.mat.doorT) + blindOpen(s, side), flank: Db + C.filler };
     case 'blindFlank': return { back: Df + C.filler, flank: Db + C.filler + blindOpen(s, side) };
     default: return { back: 0, flank: Db + C.filler };
   }
@@ -135,7 +136,7 @@ export const onDoorGrid = Wd => Wd >= 249 && Math.abs(Wd / 250 - Math.round(Wd /
 export function cornerCfg(s, side) {
   const c = s.corners, k = side === 'left' ? 'L' : 'R';
   const pick = key => (c[key + k] !== undefined && c[key + k] !== '' ? +c[key + k] : +c[key]);
-  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen') };
+  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen'), adapt: c['adapt' + k] !== undefined ? !!c['adapt' + k] : false };
 }
 
 export const blindOpen = (s, side) => +(s.corners[side === 'left' ? 'blindOpenL' : 'blindOpenR'] ?? s.corners.blindOpen);
@@ -188,7 +189,7 @@ export function normalize(s) {
   // Flankentiefe so reduzieren, dass der freie Teil der Hauptwand ins Türraster passt
   for (const side of ['left', 'right']) {
     const R = s.runs[side];
-    if (!R.fitGrid || !['L', 'blindBack', 'blindFlank'].includes(s.corners[side])) continue;
+    if (!R.fitGrid || !['L', 'blindBack', 'blindFlank', 'dock'].includes(s.corners[side])) continue;
     const max = +R.maxDepth || 580;
     R.depth = max;
     const [a, b] = runRange(zoneState(s), 'back');
@@ -859,13 +860,23 @@ function buildZone(s) {
       { const o0 = cornerU(s, otherRun, side, 0), o1 = cornerU(s, otherRun, side, Dpass); sc.blocked.push({ view: otherRun, u0: Math.min(o0, o1), u1: Math.max(o0, o1), label: 'Eckbereich' }); }
       if (type === 'none') { sc.elements.push({ id, kind: 'cornerNone', label: `${nm} (Stoß)`, view: otherRun, u0: Math.min(cornerU(s, otherRun, side, 0), cornerU(s, otherRun, side, Dpass + C.filler)), u1: Math.max(cornerU(s, otherRun, side, 0), cornerU(s, otherRun, side, Dpass + C.filler)), run: otherRun, D: Dother }); continue; }
       const bOpen = blindOpen(s, side);
-      const Wb = Dother + C.filler + bOpen;
+      const Wb = Dother + Math.max(C.filler, M.doorT) + bOpen;
       const c0 = cornerU(s, passRun, side, 0), c1 = cornerU(s, passRun, side, Wb);
       const u0 = Math.min(c0, c1);
       const outerIsU1 = c1 > c0;    // äußeres Ende (weg von Ecke)
       frameUnder(frP, u0, Wb, Dpass, id, [passRun]);
       const H = d.Htot - d.plinth;
       const inner = carcass(frP, u0, Wb, Dpass, d.plinth, H, id, `${nm} Blindeck`);
+      // Option: Hauptwand-Korpus an die angestellte Flanke anpassen (Deckel/Boden mit Ecke, Wandseite tiefer)
+      if (type === 'dock' && C.adapt && C.filler > 0.5) {
+        const cornerPart = outerIsU1 ? 'sideL' : 'sideR';
+        const sideB = sc.boxes.find(b => b.elemId === id && b.part === cornerPart);
+        if (sideB) { sideB.max[1] += C.filler; sideB.cut = cut(`${nm} Blindeck: Seite zur Zimmerwand (tiefer, ${Dpass + C.filler})`, t); }
+        const e0 = cornerU(s, passRun, side, t), e1 = cornerU(s, passRun, side, Dother);
+        const ea = Math.min(e0, e1), eb = Math.max(e0, e1);
+        boxR(frP, ea, eb, d.plinth, d.plinth + t, Dpass, Dpass + C.filler, { mat: 'mpx', elemId: id, cut: cut(`${nm} Blindeck: Boden-Ecke (mit Boden aus einem Stück)`, t) });
+        boxR(frP, ea, eb, d.Htot - t, d.Htot, Dpass, Dpass + C.filler, { mat: 'mpx', elemId: id, cut: cut(`${nm} Blindeck: Deckel-Ecke (mit Deckel aus einem Stück)`, t) });
+      }
       const HH = inner.z1 - inner.z0;
       for (let i = 1; i <= C.shelves; i++) {
         const zz = inner.z0 + i * HH / (C.shelves + 1);
@@ -885,17 +896,18 @@ function buildZone(s) {
       }
       const inn = bl.reduce((a, x) => Math.min(a, x.u0), Infinity), out = bl.reduce((a, x) => Math.max(a, x.u1), -Infinity);
       // ohne Passleiste steht die Flanke direkt am Korpus: Eckblende nur bis zur Frontebene der Flanke
-      const blStart = C.filler >= M.doorT ? 1 : Dother + M.doorT;
+      // Flanke angestellt: hinter der Flanke keine Blende – die Seitenwand der Flanke schließt den Korpus
+      const blStart = type === 'dock' || C.filler < M.doorT ? Dother + M.doorT : 1;
       const bl0 = outerIsU1 ? u0 + blStart : out + 2 * e, bl1 = outerIsU1 ? inn - 2 * e : u0 + Wb - blStart;
-      boxR(frP, bl0, bl1, d.doorBot, d.doorTop, Dpass, Dpass + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut(`${nm}: Eckblende`, t) });
-      const lbl = `${nm} (Blindeck)`;
+      if (bl1 - bl0 > 1) boxR(frP, bl0, bl1, d.doorBot, d.doorTop, Dpass, Dpass + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut(`${nm}: Eckblende`, t) });
+      const lbl = type === 'dock' ? `${nm} (Flanke angestellt)` : `${nm} (Blindeck)`;
       sc.elements.push({ id, kind: 'cornerBlind', label: lbl, view: passRun, u0, u1: u0 + Wb, run: passRun, D: Dpass, inner });
       const hz = hingeZs(d.doorTop, d.doorH);
       drillSide(id, lbl, 'L', Dpass, d.plinth, H, bl.some(x => x.hinge === 'L') ? hz : [], true);
       drillSide(id, lbl, 'R', Dpass, d.plinth, H, bl.some(x => x.hinge === 'R') ? hz : [], true);
       if (nb > 1) warn(`${nm}: ${nb} Türen im Blindeck – innere Scharniere brauchen eine Mittelwand oder Pfosten`, id);
       topPart(frP, u0, Wb, Dpass, d.Htot, id, lbl, bl);
-      if (d.topMode === 'box') boxR(frP, bl0, bl1, d.Htot - P.doorTopReveal + M.edgeGap, d.avail - P.doorTopReveal, Dpass, Dpass + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut(`${nm}: Eckblende Aufsatz`, t) });
+      if (d.topMode === 'box' && bl1 - bl0 > 1) boxR(frP, bl0, bl1, d.Htot - P.doorTopReveal + M.edgeGap, d.avail - P.doorTopReveal, Dpass, Dpass + M.doorT, { mat: 'filler', color: style.color, elemId: id, cut: cut(`${nm}: Eckblende Aufsatz`, t) });
     }
   }
 

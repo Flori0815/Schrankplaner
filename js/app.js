@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=15';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=15';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=15';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=15';
-import { renderSection, sectionRange } from './sections.js?v=15';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=15';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=15';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=16';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=16';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=16';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=16';
+import { renderSection, sectionRange } from './sections.js?v=16';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=16';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=16';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -30,7 +30,7 @@ const chk = (label, path) => `<div class="f"><label>${label}</label><input type=
 // ---------------- Seitenleiste ----------------
 function renderSide() {
   const d = sc.d, keepOpen = [...side.querySelectorAll('details')].map(x => x.open);
-  const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
+  const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['dock', 'Flanke angestellt (vollständiger Korpus vor Blindeck)'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
   let h = `<details open><summary>Raum</summary>
     ${num('Raumhöhe', 'room.height')}${num('Luft zur Decke', 'room.ceilingGap')}
     ${num('Hauptwand', 'room.back')}${num('Raumtiefe (Flankenwände)', 'room.depth')}${num('Abstand Schrank–Wand/Tür', 'room.gap')}
@@ -95,12 +95,13 @@ function renderSide() {
 
 function cornerFields(sd) {
   const K = sd === 'left' ? 'L' : 'R', ty = S.corners[sd];
-  const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
+  const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['dock', 'Flanke angestellt (vollständiger Korpus vor Blindeck)'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
   let h = `<div class="run"><h4>Ecke ${sd === 'left' ? 'links' : 'rechts'}</h4>${selF('Variante', `corners.${sd}`, cornerOpts)}`;
   if (ty === 'L') h += num('Öffnung L-Eck (Tür + Fugen)', `corners.open${K}`);
   else {
-    h += num('Passleiste: Abstand Flanke ↔ Front Hauptwand', `corners.filler${K}`);
+    h += num(ty === 'dock' ? 'Abstand Flanke ↔ Korpus Hauptwand (0 = direkt)' : 'Passleiste: Abstand Flanke ↔ Front Hauptwand', `corners.filler${K}`);
     if (ty !== 'none') h += num('Öffnung Blindeck', `corners.blindOpen${K}`);
+    if (ty === 'dock') h += chk('Hauptwand-Korpus anpassen (Deckel/Boden mit Ecke, Wandseite tiefer)', `corners.adapt${K}`) + '<div class="info">Die Seitenwand der Flanke schließt den Hauptwand-Korpus; hinter der Flanke gibt es keine Eckblende.</div>';
   }
   if (ty !== 'none') h += num('Böden im Eckkorpus', `corners.shelves${K}`);
   return h + '</div>';
@@ -472,7 +473,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=15').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=16').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
