@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { ropeEval, curve, ropeSummary, strandsFor, sheaves, pos } from './bedphys.js?v=28';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=28';
+import { winchEval, curve, winchSummary, ratioFor, pos } from './bedphys.js?v=29';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=29';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -807,7 +807,7 @@ function buildZone(s) {
       if (sb1 > 20 && dB - t > inner.d0 + 20) boxR(fr, ucv - hw + ft + 2, ucv + hw - ft - 2, 0, sb1, dB - t, dB, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Sockelblende zurückgesetzt (zwischen den Zargen)', t) });
     }
     const legY0 = -za, legY1 = yc0;
-    // ---- Mechanik: Masse/Schwerpunkt, Seilzug mit Flaschenzug, Handkraft ----
+    // ---- Mechanik: Masse/Schwerpunkt, Seilwinde mit Kurbel, Kurbelkraft ----
     let mass = 0, my = 0, mz = 0;
     for (const p of parts) {
       const vol = (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / 1e9;
@@ -818,31 +818,32 @@ function buildZone(s) {
     // Schwenkradius des Bettkastens nach oben (wandseitige Teile)
     let maxR = 0;
     for (const p of parts) if (p.Y1 > 0) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) if (Y > 0) maxR = Math.max(maxR, Math.hypot(Y, Z));
-    const rp = b.rope = b.rope || {};
-    const nStr = Math.max(1, Math.min(20, Math.round(+rp.n || 6))), eta = Math.max(0.5, Math.min(1, +rp.eta || 0.95));
-    const posF = Math.max(5, Math.min(100, +rp.pos || 50)) / 100;
+    const wp = b.winch = b.winch || {};
+    const posF = Math.max(5, Math.min(100, +wp.pos || 50)) / 100;
     const ropeZ = ZS + L * posF, ropeY = yf1 + zH - 20;          // Anschlagöse oben an der Zarge (außen)
-    // Rollenfach mit Flaschenzug über dem Bettkasten (korpusseitig, unter dem Deckel)
-    const boxH = Math.max(40, +rp.boxH || 100);
+    // Windenfach über dem Bettkasten (unter dem Deckel): Wickelwelle über die ganze Breite
+    const boxH = Math.max(40, +wp.boxH || 100);
     const boxZ1 = inner.z1, boxZ0 = inner.z1 - boxH;
     const swingTop = za + Math.max(maxR, ZS + L);
-    if (swingTop + 10 > boxZ0) warn(`Klappbett: kein Platz für das Rollenfach – Bett schwenkt bis ${Math.round(swingTop)} mm, Fach (${Math.round(boxH)} mm) beginnt bei ${Math.round(boxZ0)} mm. Achse/Bett tiefer setzen oder Fach flacher`, id);
+    if (swingTop + 10 > boxZ0) warn(`Klappbett: kein Platz für das Windenfach – Bett schwenkt bis ${Math.round(swingTop)} mm, Fach (${Math.round(boxH)} mm) beginnt bei ${Math.round(boxZ0)} mm. Achse/Bett tiefer setzen oder Fach flacher`, id);
     const pdMin = inner.d0 + 40 - da, pdMax = c - 40;
-    const Pd = Math.max(pdMin, Math.min(pdMax, +rp.pulleyBack > 0 ? c - +rp.pulleyBack : pdMin));   // Standard: so weit zur Wand wie möglich
+    const Pd = Math.max(pdMin, Math.min(pdMax, +wp.drumBack > 0 ? c - +wp.drumBack : pdMin));   // Standard: so weit zur Wand wie möglich
     const Pz = (boxZ0 + boxZ1) / 2 - za;
-    const rope = { B: [ropeY, ropeZ], P: [Pd, Pz], n: nStr, eta };
+    const wch = { B: [ropeY, ropeZ], P: [Pd, Pz], drumD: Math.max(20, +wp.drumD || 50), ropeD: 6,
+      ratio: Math.max(1, +wp.ratio || 10), eta: Math.max(0.2, Math.min(1, +wp.eta || 0.7)), crankR: Math.max(50, +wp.crankR || 150) };
+    if (wch.drumD + 10 > boxH) warn(`Klappbett: Wickelwelle Ø${wch.drumD} passt nicht ins Windenfach (${Math.round(boxH)} mm)`, id);
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
-    const crv = curve(phys, rope, 3), now = ropeEval(phys, rope, th0), sum = ropeSummary(phys, rope);
-    const target = Math.max(1, +rp.target || 5);
-    const nNeed = strandsFor(phys, rope, target * 9.81);
+    const crv = curve(phys, wch, 3), now = winchEval(phys, wch, th0), sum = winchSummary(phys, wch);
+    const target = Math.max(1, +wp.target || 5);
+    const iNeed = ratioFor(phys, wch, target * 9.81);
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
-    const innerW = inner.u1 - inner.u0, blockL = 150;
-    const freeRun = innerW - 2 * blockL - 2 * 60;                  // Weg für den losen Block zwischen den Rollen
+    const freeSg = cornerAtStart ? 1 : -1;                          // freies Ende der Zeile (Abschlusswange)
+    const crank = wp.crank || 'crown';
     el.bed = { ...(el.bed || {}), phys, curve: crv, now, angle: th0,
-      rope: { ...rope, ...sum, nNeed, target, k: sheaves(nStr), boxZ0, boxZ1, freeRun, xS } };
-    if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschlag weiter zum Fußende oder Umlenkrolle versetzen', id);
-    else if (sum.maxLift / 9.81 > target + 0.05) warn(`Klappbett: Zugkraft am Bedienseil bis ${(sum.maxLift / 9.81).toFixed(1)} kg (Ziel ${target} kg) – ${nNeed ? `Flaschenzug mit ${nNeed} tragenden Strängen nötig` : 'mit Rollenreibung nicht erreichbar'}`, id);
-    if (sum.travel > freeRun) warn(`Klappbett: Weg des losen Blocks ${Math.round(sum.travel)} mm, über dem Bett nur ${Math.round(freeRun)} mm frei – Seil näher an die Achse anschlagen`, id);
+      winch: { ...wch, ...sum, iNeed, target, boxZ0, boxZ1, xS, crank } };
+    if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschlag weiter zum Fußende oder Welle versetzen', id);
+    else if (sum.maxLift / 9.81 > target + 0.05) warn(`Klappbett: Kurbelkraft bis ${(sum.maxLift / 9.81).toFixed(1)} kg (Ziel ${target} kg) – ${iNeed ? `Getriebe 1:${iNeed} nötig` : 'größere Untersetzung oder längere Kurbel nötig'}`, id);
+    if (sum.wrapW > xS - hw + 60) warn(`Klappbett: Seil braucht ${Math.round(sum.wrapW)} mm Wickelbreite je Seite – Wickeltrommel/Bordscheiben vorsehen`, id);
     sc.ropeLines = sc.ropeLines || [];
     {
       const th = th0 * Math.PI / 180, [dB, zB] = pos(ropeY, ropeZ, th);
@@ -851,10 +852,23 @@ function buildZone(s) {
         sc.ropeLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + zB], b: [Bp[0], Bp[1], za + Pz] });
       }
     }
-    // Rollenfach: obere Umlenkrollen je Seite + Flaschenzug (fester Block) in der Mitte
-    for (const sg of [-1, 1]) boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, za + Pz - 30, za + Pz + 30, da + Pd - 30, da + Pd + 30, { mat: 'steel', elemId: id, label: 'Umlenkrolle oben' });
-    boxR(fr, inner.u0 + 60, inner.u0 + 60 + blockL, za + Pz - 35, za + Pz + 35, da + Pd - 35, da + Pd + 35, { mat: 'steel', elemId: id, label: `Flaschenzug ${nStr}:1 – fester Block` });
-    boxR(fr, ucv - blockL / 2, ucv + blockL / 2, za + Pz - 30, za + Pz + 30, da + Pd - 30, da + Pd + 30, { mat: 'steel', elemId: id, label: 'Flaschenzug – loser Block mit Seilwaage' });
+    // Wickelwelle mit Flanschlagern, Getriebe am freien Ende, Kurbelöse
+    const rD = wch.drumD / 2;
+    boxR(fr, inner.u0 + 5, inner.u1 - 5, za + Pz - rD, za + Pz + rD, da + Pd - rD, da + Pd + rD, { mat: 'steel', elemId: id, label: `Wickelwelle Ø${wch.drumD}` });
+    const gU = ucv + freeSg * (inner.u1 - inner.u0) / 2 - freeSg * 70;
+    boxR(fr, gU - 35, gU + 35, za + Pz - 45, za + Pz + 45, da + Pd - 40, da + Pd + 40, { mat: 'steel', elemId: id, label: `Getriebe 1:${wch.ratio} (selbsthemmend)` });
+    const Hc0 = Hc, crownZ = Hc0 + Math.max(10, d.Ht / 2);
+    if (crank === 'crown') {
+      // Antriebswelle nach vorn bis in die Zierleiste, dort Kurbelöse (Kurbelstange von unten einhängen)
+      const eu = ucv + freeSg * (Wd / 2 - 60);
+      boxR(fr, eu - 6, eu + 6, Math.min(za + Pz, crownZ) - 6, Math.max(za + Pz, crownZ) + 6, da + Pd, D - 5, { mat: 'steel', elemId: id, label: 'Antriebswelle zur Kurbelöse' });
+      boxR(fr, eu - 10, eu + 10, crownZ - 10, crownZ + 10, D + M.doorT, D + M.doorT + 18, { mat: 'steel', elemId: id, label: 'Kurbelöse in der Zierleiste' });
+      if (d.Ht < 40) warn('Klappbett: Zierleiste sehr schmal für die Kurbelöse', id);
+    } else {
+      // Welle seitlich durch die Seitenwand und die Abschlusswange, Kurbelöse außen an der Wange
+      const eu = freeSg > 0 ? u0 + Wd + M.doorT + 5 : u0 - M.doorT - 5;
+      boxR(fr, Math.min(eu, eu + freeSg * 18), Math.max(eu, eu + freeSg * 18), za + Pz - 10, za + Pz + 10, da + Pd - 10, da + Pd + 10, { mat: 'steel', elemId: id, label: 'Kurbelöse seitlich in der Abschlusswange' });
+    }
     sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, rope: { B: [ropeY, ropeZ], P: [Pd, Pz], xs: [-xS, xS] }, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
     const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
@@ -891,16 +905,17 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
     {
-      const R = el.bed.rope, Tmax = R.maxW / 2, horiz = innerW / 2 + 200;
+      const R = el.bed.winch, horiz = 250;
       const bedRope = Math.ceil((R.Lmax + horiz + 300) / 100) * 100;
-      const handRope = Math.ceil((nStr * (R.travel + blockL + 200) + d.Htot + 800) / 100) * 100;
-      const brk = Math.ceil(Tmax * 5 / 9.81 / 50) * 50;            // 5-fache Sicherheit
-      sc.buy.push({ group: 'Klappbett', name: `Seil Ø6 mm (Dyneema/Polyester, Bruchlast ≥ ${brk} kg) – Bettseile 2 × ${bedRope} mm, Bedienseil ${handRope} mm`, art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: `Flaschenzug ${nStr}:1 (fester + loser Block, kugelgelagert, Seil Ø6, Last ≥ ${Math.ceil(R.maxW / 9.81 / 10) * 10} kg)`, art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: 'Umlenkrolle kugelgelagert Ø ≥ 40 mm (2 × oben, 1 × Austritt seitlich, 1 × unten)', art: '', qty: 4 });
+      const brk = Math.ceil(R.maxT * 5 / 9.81 / 50) * 50;            // 5-fache Sicherheit
+      const crankL = Math.ceil(((R.crank === 'crown' ? Hc + d.Ht / 2 : za + R.P[1]) - 900) / 100) * 100;
+      sc.buy.push({ group: 'Klappbett', name: `Seil Ø6 mm (Dyneema/Polyester, Bruchlast ≥ ${brk} kg) – 2 × ${bedRope} mm`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Markisengetriebe / Kegelradgetriebe 1:${R.ratio}, selbsthemmend, Abtrieb für Welle Ø${R.drumD}, Moment ≥ ${Math.ceil(R.maxMd / 5) * 5} Nm, mit Kurbelöse`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Kurbelstange abnehmbar, Länge ca. ${Math.max(600, crankL)} mm, Kurbelradius ${R.crankR} mm`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Wickelwelle Stahlrohr Ø${R.drumD} mm, Länge ${Math.round(inner.u1 - inner.u0 - 10)} mm, mit 2 Wickeltrommeln/Bordscheiben`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Flanschlager für Welle Ø${R.drumD} (UCFL o. ä.)`, art: '', qty: 2 });
+      if (R.crank === 'crown') sc.buy.push({ group: 'Klappbett', name: 'Gelenk-/Antriebswelle Vierkant mit Kardangelenk vom Getriebe zur Kurbelöse', art: '', qty: 1 });
       sc.buy.push({ group: 'Klappbett', name: 'Seilanschlag am Bett: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
-      sc.buy.push({ group: 'Klappbett', name: 'Seilwaage (Ausgleichsrolle/Triangel) für beide Bettseile am losen Block', art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: 'Seilklemme (Curry-/Clamcleat) zum Feststellen des Bedienseils', art: '', qty: 1 });
     }
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
