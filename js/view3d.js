@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=22';
-import { CAT, catOf } from './sections.js?v=22';
+import { MAT, profileParts } from './svg2d.js?v=23';
+import { CAT, catOf } from './sections.js?v=23';
 
 export class View3D {
   constructor(el, onPick) {
@@ -23,7 +23,7 @@ export class View3D {
     this.mats = new Map();
     this.doorK = 0; this.doorTarget = 0; this.bedK = 0; this.bedTarget = 0;
     this.showRoom = true; this.showDoors = true;
-    this.doors = []; this.beds = [];
+    this.doors = []; this.beds = []; this.springs = [];
     const ro = new ResizeObserver(() => this.resize()); ro.observe(el);
     let down = null;
     this.renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
@@ -53,7 +53,7 @@ export class View3D {
       this.root.remove(c);
       c.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     }
-    this.doors = []; this.beds = [];
+    this.doors = []; this.beds = []; this.springs = [];
   }
   boxMesh(sx, sy, sz, color, elemId, edges = true) {
     const geo = new THREE.BoxGeometry(sx, sy, sz);
@@ -174,6 +174,13 @@ export class View3D {
       }
       piv.add(legs); piv.userData.legs = legs;
       grp.add(piv); this.root.add(grp); this.beds.push(piv);
+      // Gasdruckfedern: Zylinder (Körper + Kolbenstange) zwischen Schrank- und Bettpunkt
+      if (bed.gas) for (const x of bed.gas.xs) {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 1, 16), this.mat('#374151', { metalness: 0.6, roughness: 0.4 }));
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 1, 12), this.mat('#d1d5db', { metalness: 0.9, roughness: 0.2 }));
+        grp.add(body); grp.add(rod);
+        this.springs.push({ body, rod, x: bed.uc + x, A: [bed.dp + bed.gas.Ad, bed.hp + bed.gas.Az], B: [bed.gas.BY, bed.gas.BZ], hp: bed.hp, dp: bed.dp, stroke: bed.gas.stroke });
+      }
       if (bed.id === selId) {
         selBox = selBox || new THREE.Box3();
       }
@@ -188,6 +195,16 @@ export class View3D {
   applyAnim(force) {
     for (const p of this.doors) p.rotation.y = p.userData.sign * this.doorK * Math.PI * 0.55;
     for (const p of this.beds) { p.rotation.x = -(1 - this.bedK) * Math.PI / 2; p.userData.legs.visible = this.bedK > 0.97; }
+    const th = this.bedK * Math.PI / 2, up = new THREE.Vector3(0, 1, 0);
+    for (const sp of this.springs || []) {
+      const dB = -sp.B[0] * Math.cos(th) + sp.B[1] * Math.sin(th), zB = sp.B[0] * Math.sin(th) + sp.B[1] * Math.cos(th);
+      const a = new THREE.Vector3(sp.x, sp.A[1], sp.A[0]), b = new THREE.Vector3(sp.x, sp.hp + zB, sp.dp + dB);
+      const len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
+      const bodyL = Math.max(10, len - sp.stroke * 0.9);   // Körper am Schrankpunkt, Stange zum Bett
+      const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
+      sp.body.scale.set(1, bodyL, 1); sp.body.quaternion.copy(q); sp.body.position.copy(a.clone().add(dir.clone().multiplyScalar(bodyL / 2)));
+      sp.rod.scale.set(1, len - bodyL, 1); sp.rod.quaternion.copy(q); sp.rod.position.copy(a.clone().add(dir.clone().multiplyScalar(bodyL + (len - bodyL) / 2)));
+    }
   }
   tick() {
     const step = (k, t) => Math.abs(t - k) < 0.01 ? t : k + (t - k) * 0.12;

@@ -123,3 +123,10 @@ svg .cp-l { font-size: 9px; fill: #111; }
 svg .cp-sheet { fill: #fafaf9; stroke: #78716c; stroke-width: 1; }
 svg .cp-part { stroke: #1f2937; stroke-width: .5; opacity: .85; }
 svg .cp-l2 { font-size: 8px; fill: #fff; font-weight: 600; }
+
+svg .gasline { stroke: #dc2626; stroke-width: 14; stroke-linecap: round; opacity: .8; }
+svg .gaspt { fill: #fff; stroke: #dc2626; stroke-width: 4; }
+.fchart { width: 100%; height: auto; display: block; margin: 6px 0; }
+.fchart .ax { stroke: var(--mut); stroke-width: 1; } .fchart .zero { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.fchart .ln { fill: none; stroke: #2563eb; stroke-width: 2; } .fchart .mk { fill: #dc2626; }
+.fchart text { font-size: 10px; fill: var(--mut); }
