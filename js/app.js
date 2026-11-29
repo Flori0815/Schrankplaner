@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=26';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=26';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=26';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=26';
-import { renderSection, sectionRange } from './sections.js?v=26';
-import { evalBed, optimizeFixed } from './bedphys.js?v=26';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=26';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=26';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=27';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=27';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=27';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=27';
+import { renderSection, sectionRange } from './sections.js?v=27';
+import { evalBed, optimizeFixed } from './bedphys.js?v=27';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=27';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=27';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -154,13 +154,15 @@ function gasFixOptimize() {
     S.bed.gas = { n: spec.n, prog: spec.prog, F: spec.F, stroke: spec.stroke, Lext: spec.Lext,
       Ad: Math.round(v.aD - (e.bed.optGeo.D - Math.round(v.c))), Az: Math.round(v.aZ - Math.floor(v.za)),
       BY: Math.round(-Math.round(v.c) + e.bed.optGeo.frontT + v.bY), BZ: Math.round(v.bZ), tuned: true, fixed: true };
+    if (spec.n >= 4) Object.assign(S.bed.gas, { Ad2: Math.round(v.aD2 - (e.bed.optGeo.D - Math.round(v.c))), Az2: Math.round(v.aZ2 - Math.floor(v.za)),
+      BY2: Math.round(-Math.round(v.c) + e.bed.optGeo.frontT + v.bY2), BZ2: Math.round(v.bZ2) });
     normalize(S); sc = buildScene(S);
   }
   const e = bedEl(), worst = e ? Math.max(...e.bed.curve.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand))) / 9.81 : 0;
   S.bed.gasOptOk = res.ok;
   S.bed.gasOptMsg = res.ok
     ? `Achse ${S.bed.pivotH} mm über Boden, ${S.bed.axisInset} mm hinter der Vorderkante · größte Handkraft ${worst.toFixed(1)} kg`
-    : `Keine Lösung ohne Verletzung gefunden (Boden, Deckel, Front oder Federweg). Beste gefundene Lage übernommen – Feder anders wählen (Hub/Länge).`;
+    : `Keine Lösung ohne Verletzung gefunden (Boden, Deckel, Front, Federweg oder Federn untereinander). Beste gefundene Lage übernommen – Feder anders wählen (Hub/Länge).`;
 }
 
 function bedEl() { return sc.elements.find(e => e.kind === 'bed'); }
@@ -174,7 +176,9 @@ function gasFields() {
     ${num('Griffhöhe Bediener (eingeklappt)', 'bed.gripH', 10)}
     ${g ? `${num('Kraft je Feder (N, ausgefahren)', 'bed.gas.F', 10)}${num('Progression (eingefahren/ausgefahren)', 'bed.gas.prog', 0.05)}
     ${num('Anlenkung Schrank: vor (+) / hinter (−) Achse', 'bed.gas.Ad', 5)}${num('Anlenkung Schrank: über Achse', 'bed.gas.Az', 5)}
-    ${num('Anlenkung Bett: Y (zur Wand)', 'bed.gas.BY', 5)}${num('Anlenkung Bett: Z (entlang Bett)', 'bed.gas.BZ', 5)}` : ''}
+    ${num('Anlenkung Bett: Y (zur Wand)', 'bed.gas.BY', 5)}${num('Anlenkung Bett: Z (entlang Bett)', 'bed.gas.BZ', 5)}
+    ${g.n >= 4 ? `<b class="info">2. Feder je Seite</b>${num('Schrank: vor (+) / hinter (−) Achse', 'bed.gas.Ad2', 5)}${num('Schrank: über Achse', 'bed.gas.Az2', 5)}
+    ${num('Bett: Y (zur Wand)', 'bed.gas.BY2', 5)}${num('Bett: Z (entlang Bett)', 'bed.gas.BZ2', 5)}` : ''}` : ''}
     <div class="addrow"><button class="mini" data-act="gasopt">Federkraft + Anlenkung auslegen</button></div>
     <b class="info">Vorgegebene Feder → Achse + Anlenkung suchen</b>
     ${num('Kraft je Feder (N)', 'bed.gasSpec.F', 10)}${num('Hub (mm)', 'bed.gasSpec.stroke', 5)}${num('Ausfahrlänge (mm)', 'bed.gasSpec.Lext', 5)}
@@ -184,7 +188,7 @@ function gasFields() {
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
     <span>bei ${Math.round(ang)}°: Moment Gewicht</span><b>${now.Mg.toFixed(0)} Nm</b><span>Moment Federn</span><b>${now.Ms.toFixed(0)} Nm</b>
     <span>Handkraft am Griff</span><b>${handText(now.Fhand)}</b><span>größte Handkraft 0–80°</span><b>${kg(worst).toFixed(1)} kg</b>
-    ${g ? `<span>Feder: Ausfahrlänge / Hub</span><b>${Math.round(g.Lext)} / ${Math.round(g.stroke)} mm</b><span>Federlänge jetzt / Kraft</span><b>${now.L ? Math.round(now.L) : '–'} mm / ${Math.round(now.Fs)} N</b>` : ''}</div>
+    ${g ? `<span>Feder: Ausfahrlänge / Hub</span><b>${Math.round(g.Lext)} / ${Math.round(g.stroke)} mm</b><span>Federlänge jetzt / Kraft</span><b>${now.Ls && now.Ls.length ? now.Ls.map(Math.round).join(' + ') : '–'} mm / ${Math.round(now.Fs)} N</b>` : ''}</div>
     <div class="info">Anlenkpunkte relativ zur Achse. Federn sitzen im Spalt zwischen Doppler und Schrankseite. Bei 90° liegt das Bett auf den Füßen.</div>`;
 }
 
@@ -600,7 +604,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=26').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=27').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
