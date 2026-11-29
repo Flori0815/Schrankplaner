@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=35';
-import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=35';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=37';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=37';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -143,7 +143,17 @@ export const onDoorGrid = Wd => Wd >= 249 && Math.abs(Wd / 250 - Math.round(Wd /
 export function cornerCfg(s, side) {
   const c = s.corners, k = side === 'left' ? 'L' : 'R';
   const pick = key => (c[key + k] !== undefined && c[key + k] !== '' ? +c[key + k] : +c[key]);
-  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen'), adapt: c['adapt' + k] !== undefined ? !!c['adapt' + k] : false };
+  const items = Array.isArray(c['items' + k]) ? c['items' + k].filter(i => i && (i.type === 'shelf' || i.type === 'rod')).map(i => ({ type: i.type, z: +i.z })) : null;
+  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen'), adapt: c['adapt' + k] !== undefined ? !!c['adapt' + k] : false, items };
+}
+
+// Innenleben Eckkorpus: frei gesetzte Böden/Stangen (Höhe = Oberkante Boden bzw. Stangenachse über Boden)
+// oder – ohne Liste – n Böden gleichmäßig verteilt
+export function cornerItemList(C, zIn0, zIn1) {
+  if (C.items && C.items.length) return C.items.slice().sort((a, b) => a.z - b.z);
+  const n = Math.max(0, C.shelves | 0), out = [];
+  for (let i = 1; i <= n; i++) out.push({ type: 'shelf', z: zIn0 + i * (zIn1 - zIn0) / (n + 1) });
+  return out;
 }
 
 export const blindOpen = (s, side) => +(s.corners[side === 'left' ? 'blindOpenL' : 'blindOpenR'] ?? s.corners.blindOpen);
@@ -517,6 +527,24 @@ function buildZone(s) {
     boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, z0 + t - g + 1, z0 + H - t + g - 1, gi, gi + bt, { mat: opts.oak ? 'oakback' : 'back', elemId, cut: cut(`${label}: Rückwand (in Nut)`, bt) });
     for (const zf of (opts.fixed || [])) boxR(fr, u0 + t, u0 + Wd - t, zf, zf + t, gi + bt, D, { ...o, cut: cut(`${label}: Konstruktionsboden`, t) });
     return { u0: u0 + t, u1: u0 + Wd - t, z0: z0 + t, z1: z0 + H - t, d0: gi + bt, d1: D };
+  }
+
+  // Eck-Innenleben prüfen: innerhalb des Korpus, Stange mit Platz zum Einhängen, keine Überschneidung
+  function checkCornerItems(items, zI0, zI1, nm, id) {
+    const nmT = i => i.type === 'rod' ? 'Stange' : 'Boden';
+    for (const i of items) {
+      if (i.z < zI0 + 20 || i.z > zI1 - (i.type === 'rod' ? 50 : 0)) warn(`${nm}: ${nmT(i)} bei ${Math.round(i.z)} mm liegt außerhalb des Innenraums (${Math.round(zI0)}–${Math.round(zI1)})`, id);
+    }
+    for (let k = 1; k < items.length; k++) {
+      const lo = items[k - 1], hi = items[k], gap = hi.z - lo.z;
+      if (lo.type === 'rod' && gap < 60) warn(`${nm}: über der Stange bei ${Math.round(lo.z)} mm nur ${Math.round(gap)} mm bis zum nächsten Teil – Bügel lassen sich nicht einhängen`, id);
+      else if (gap < 40) warn(`${nm}: ${nmT(lo)} und ${nmT(hi)} liegen nur ${Math.round(gap)} mm auseinander`, id);
+      if (hi.type === 'rod') { /* Hängelänge unter der Stange */ }
+    }
+    for (const i of items.filter(x => x.type === 'rod')) {
+      const below = items.filter(x => x.z < i.z).pop(), room = i.z - (below ? below.z : zI0);
+      if (room < 800) warn(`${nm}: unter der Stange bei ${Math.round(i.z)} mm nur ${Math.round(room)} mm Hängehöhe`, id);
+    }
   }
 
   // Innenausstattung
@@ -1013,14 +1041,26 @@ function buildZone(s) {
       addPQ(gi, a - t + g - 1, gi, gi + bt, z0 + t - g + 1, z1 - t + g - 1, ['back'], { mat: 'back', cut: cut(`${nm}: Rückwand A (in Nut)`, bt) });
       addPQ(gi, gi + bt, gi + bt, b - t + g - 1, z0 + t - g + 1, z1 - t + g - 1, [fk], { mat: 'back', cut: cut(`${nm}: Rückwand B (in Nut)`, bt) });
       const bi = gi + bt;
-      for (let i = 1; i <= C.shelves; i++) {
-        const zz = z0 + t + i * (H - 2 * t) / (C.shelves + 1);
+      const zI0 = z0 + t, zI1 = z1 - t;
+      const cItems = cornerItemList(C, zI0, zI1);
+      checkCornerItems(cItems, zI0, zI1, nm, id);
+      for (const ci of cItems) {
+        const zz = ci.z;
+        if (ci.type === 'rod') {
+          // Kleiderstange je Schenkel: A entlang der Hauptwand (über die Ecke), B im Flankenarm hinter dem Hängebereich von A
+          const qA = (bi + Db) / 2, pB = (bi + Df) / 2, lenA = (a - t) - bi, qB0 = Db + 260, lenB = (b - t) - qB0;
+          addPQ(bi, a - t, qA - 12, qA + 12, zz - 12, zz + 12, ['back', fk], { mat: 'item', color: INTERIOR.ownRod.color, kind: 'rod' });
+          if (lenB > 250) addPQ(pB - 12, pB + 12, qB0, b - t, zz - 12, zz + 12, [fk], { mat: 'item', color: INTERIOR.ownRod.color, kind: 'rod' });
+          sc.buy.push({ group: 'Beschläge', name: `Kleiderstange Eigenbau Rohr Ø25, ${Math.round(lenA)} mm + Stangenhalter (Paar) – ${nm}`, art: '', qty: 1 });
+          if (lenB > 250) sc.buy.push({ group: 'Beschläge', name: `Kleiderstange Eigenbau Rohr Ø25, ${Math.round(lenB)} mm + Stangenhalter (Paar) – ${nm}, Flankenarm`, art: '', qty: 1 });
+          continue;
+        }
         // IKEA-Böden: einer im Arm entlang der Hauptwand, einer (gedreht) im Flankenarm
         const shA = ikeaShelf(a - t - bi, Db - 10 - bi);
         let qB0 = bi + 5;
-        if (shA) { addPQ(bi, bi + shA.w, bi, bi + shA.dep, zz, zz + 16, ['back', fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shA); qB0 = bi + shA.dep + 5; }
+        if (shA) { addPQ(bi, bi + shA.w, bi, bi + shA.dep, zz - 16, zz, ['back', fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shA); qB0 = bi + shA.dep + 5; }
         const shB = ikeaShelf(b - t - qB0, Df - 10 - bi);
-        if (shB) { addPQ(bi, bi + shB.dep, qB0, qB0 + shB.w, zz, zz + 16, [fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shB); }
+        if (shB) { addPQ(bi, bi + shB.dep, qB0, qB0 + shB.w, zz - 16, zz, [fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shB); }
         sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (frei gebohrt, Eckkorpus)', art: '', qty: 8 });
       }
       // Türen
@@ -1109,13 +1149,20 @@ function buildZone(s) {
           if (main) { main.lshape = { addW: C.filler, earLen: eb - ea }; main.cut = cut(`${nm} Blindeck: ${nmP} (L-Form)`, t); }
         }
       }
-      const HH = inner.z1 - inner.z0;
-      for (let i = 1; i <= C.shelves; i++) {
-        const zz = inner.z0 + i * HH / (C.shelves + 1);
+      const cItems = cornerItemList(C, inner.z0, inner.z1);
+      checkCornerItems(cItems, inner.z0, inner.z1, nm, id);
+      for (const ci of cItems) {
+        const zz = ci.z;
+        if (ci.type === 'rod') {
+          const dm = (inner.d0 + Dpass - 12) / 2;
+          boxR(frP, inner.u0, inner.u1, zz - 12, zz + 12, dm - 12, dm + 12, { mat: 'item', color: INTERIOR.ownRod.color, elemId: id, kind: 'rod' });
+          sc.buy.push({ group: 'Beschläge', name: `Kleiderstange Eigenbau Rohr Ø25, ${Math.round(inner.u1 - inner.u0)} mm + Stangenhalter (Paar) – ${nm}`, art: '', qty: 1 });
+          continue;
+        }
         const sh = ikeaShelf(inner.u1 - inner.u0 - 2, Dpass - 10 - inner.d0 - 2);
         if (sh) {
           const ua = outerIsU1 ? inner.u1 - 1 - sh.w : inner.u0 + 1;   // an der Türseite
-          boxR(frP, ua, ua + sh.w, zz, zz + 16, inner.d0 + 2, inner.d0 + 2 + sh.dep, { mat: 'item', color: INTERIOR.shelf.color, elemId: id });
+          boxR(frP, ua, ua + sh.w, zz - 16, zz, inner.d0 + 2, inner.d0 + 2 + sh.dep, { mat: 'item', color: INTERIOR.shelf.color, elemId: id });
           buyShelf(sh);
           sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (frei gebohrt, Blindeck)', art: '', qty: 4 });
         }
