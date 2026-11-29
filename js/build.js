@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=9';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=10';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -46,9 +46,19 @@ export function bedDims(s) {
   const fiW = b.matW + 2 * b.clear, fiL = b.matL + 2 * b.clear;
   const foW = fiW + 2 * b.frameT, foL = fiL + 2 * b.frameT;
   const minOuter = foW + 2 * b.mechClear + 2 * t;
-  const grid = +b.widthGrid || 250;
-  const outerW = grid ? Math.ceil(minOuter / grid - 1e-6) * grid : minOuter;
-  return { fiW, fiL, foW, foL, innerW: outerW - 2 * t, outerW, minOuter, mechActual: (outerW - 2 * t - foW) / 2 };
+  if (b.cladding === 'none') return { fiW, fiL, foW, foL, innerW: minOuter - 2 * t, outerW: minOuter, minOuter, mechActual: b.mechClear, fronts: [] };
+  // Fronten (PAX 50/25) liegen zwischen den Seiten mit Spalt sg – Schrankbreite folgt aus den Türen
+  const sg = +b.sideGap || 5, W50 = s.pax.doorW[50], W25 = s.pax.doorW[25], j = 5;
+  const needF = foW + 2 * b.mechClear - 2 * sg;
+  let best = null;
+  for (let n50 = 0; n50 <= 8; n50++) for (let n25 = 0; n25 <= 1; n25++) {
+    const n = n50 + n25; if (!n) continue;
+    const F = n50 * W50 + n25 * W25 + (n - 1) * j;
+    if (F >= needF - 0.01 && (!best || F < best.F)) best = { F, n50, n25 };
+  }
+  const fronts = [...Array(best.n50).fill(50), ...Array(best.n25).fill(25)];
+  const innerW = best.F + 2 * sg;
+  return { fiW, fiL, foW, foL, innerW, outerW: innerW + 2 * t, minOuter, mechActual: (innerW - foW) / 2, fronts, frontW: best.F, sideGap: sg };
 }
 
 // Frontaufteilung im PAX-Raster: Randfuge e, Fuge zwischen Fronten 2e
@@ -223,8 +233,47 @@ export function buildScene(s) {
   const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
   for (const e of sc.elements) { e.u0 = conv(e.view, e.u0); e.u1 = conv(e.view, e.u1); }
   for (const bl of sc.blocked) { bl.u0 = conv(bl.view, bl.u0); bl.u1 = conv(bl.view, bl.u1); }
+  sweepCheck(sc);
   roomChecks(s, sc);
   return sc;
+}
+
+// Schwenkweg des Klappbetts gegen alle festen Bauteile prüfen (Punkte der Bettteile, 0–90°)
+function sweepCheck(sc) {
+  for (const bed of sc.beds) {
+    const fr = bed.frame;
+    const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    const pts = [];
+    for (const p of bed.parts) {
+      const N = 4, NZ = 16;
+      for (let i = 0; i <= N; i++) for (let j = 0; j <= 2; j++) for (let k = 0; k <= NZ; k++)
+        pts.push([p.X0 + (p.X1 - p.X0) * i / N, p.Y0 + (p.Y1 - p.Y0) * j / 2, p.Z0 + (p.Z1 - p.Z0) * k / NZ, p]);
+    }
+    const W = [];
+    for (let deg = 0; deg <= 90; deg += 5) {
+      const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      for (const [X, Y, Z, p] of pts) {
+        const dd = -Y * ca + Z * sa, zz = Y * sa + Z * ca;
+        const u = bed.uc + X, dW = bed.dp + dd;
+        const x = fr.P0[0] + fr.eu[0] * u + fr.n[0] * dW, y = fr.P0[1] + fr.eu[1] * u + fr.n[1] * dW;
+        W.push([x, y, bed.hp + zz, p, deg]);
+        lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y);
+      }
+    }
+    const fixed = sc.boxes.filter(b => !b.bedPart && b.kind !== 'rod' && b.max[0] > lo[0] && b.min[0] < hi[0] && b.max[1] > lo[1] && b.min[1] < hi[1]);
+    const found = new Set();
+    for (const [x, y, z, p, deg] of W) {
+      if (z < -0.5) { found.add('Boden'); continue; }
+      for (const b of fixed) {
+        const e = 0.6;
+        if (x > b.min[0] + e && x < b.max[0] - e && y > b.min[1] + e && y < b.max[1] - e && z > b.min[2] + e && z < b.max[2] - e) {
+          found.add((b.cut && b.cut.name) || b.mat); break;
+        }
+      }
+    }
+    bed.sweepOk = !found.size;
+    if (found.size) sc.warnings.push({ m: `Klappbett stößt beim Schwenken an: ${[...found].join(', ')}`, id: bed.id });
+  }
 }
 
 // Raumgeometrie in Weltkoordinaten
@@ -493,13 +542,16 @@ function buildZone(s) {
     const railH = 60;
     // Bettschrank: Seiten bis zum Boden, kein Unterboden/Sockelrahmen (Schwenkbereich frei)
     const o = { mat: 'mpx', elemId: id };
-    boxR(fr, u0, u0 + t, 0, Hc, 0, D, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideL' });
-    boxR(fr, u0 + Wd - t, u0 + Wd, 0, Hc, 0, D, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideR' });
+    // Seiten neben den Fronten, bis zur Frontebene vorgezogen (Fronten schwenken zwischen den Seiten)
+    const Ds = D + (b.cladding !== 'none' && b.sideFlush !== false ? M.doorT : 0);
+    boxR(fr, u0, u0 + t, 0, Hc, 0, Ds, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideL' });
+    boxR(fr, u0 + Wd - t, u0 + Wd, 0, Hc, 0, Ds, { ...o, cut: cut('Bettschrank: Seite (bis Boden, Achsbohrung)', t), part: 'sideR' });
     boxR(fr, u0 + t, u0 + Wd - t, Hc - t, Hc, 0, D, { ...o, cut: cut('Bettschrank: Deckel', t) });
     boxR(fr, u0 + t, u0 + Wd - t, 0, railH, gi + bt, gi + bt + t, { ...o, cut: cut('Bettschrank: Bodenleiste hinten', t) });
     boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, railH - g + 1, Hc - t + g - 1, gi, gi + bt, { mat: 'back', elemId: id, cut: cut('Bettschrank: Rückwand (in Nut)', bt) });
-    const sb1 = za - 15;
-    if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - 30 - t, da - 30, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
+    // zurückgesetzte Sockelblende hinter dem Schwenkradius der Lagerböcke
+    const sbR = Math.hypot(rr + 30, rr + 12) + 8, sb1 = za - 15;
+    if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - sbR - t, da - sbR, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
     const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
     el.inner = inner;
     // Stahlachse (fest in den Seitenwänden, Sacklöcher 12 mm)
@@ -539,8 +591,9 @@ function buildZone(s) {
     // Fronten: PAX-Türen in Originalhöhe, am Bett befestigt
     let cladVol = 0;
     if (clad) {
-      const lay = frontLayout(s, u0, Wd, 'pax', 0);
-      if (!onDoorGrid(Wd)) warn('Klappbett: Schrankbreite nicht im Türraster – Bettfront deckt nicht sauber ab', id);
+      const lay = { fronts: [] };
+      let x = u0 + t + bd.sideGap;
+      for (const nom of bd.fronts) { const w = P.doorW[nom]; lay.fronts.push({ u0: x, u1: x + w, w }); x += w + 5; }
       const zc0 = d.doorBot - za, zc1 = d.doorTop - za;
       for (const f of lay.fronts) {
         P_(f.u0 - uc(), f.u1 - uc(), yc0, -c, zc0, zc1, 'clad', null, 0, { color: style.color, profile: styleProfile(s) });
@@ -549,7 +602,6 @@ function buildZone(s) {
         sc.buy.push({ group: 'Klappbett', name: `Bettfront: ${style.name} Tür ${nom}×${d.sizeKey} cm (Originalhöhe, fest auf Bodenplatte)`, art: style.art[`${nom}x${d.sizeKey}`] || '–', qty: 1 });
       }
       el.bedFronts = lay.fronts.map(f => f.w);
-      if (za > d.doorBot + 0.5) warn(`Klappbett: Achse ${Math.round(za - d.doorBot)} mm über Unterkante Fronten – der Frontteil unter der Achse schwenkt in den Korpus (Seiten vorn unten ausklinken)`, id);
     }
     function uc() { return u0 + Wd / 2; }
     const ucv = uc();
@@ -675,9 +727,10 @@ function buildZone(s) {
       {
         const atStart = otherRun === 'right' || (otherRun === 'back' && side === 'left');
         const dm = sc.dims[otherRun], gapC = atStart ? dm.startFill : dm.endFill, ce = atStart ? dm.firstEl : dm.lastEl;
-        const reveal = (500 - P.doorW[50]) / 2;
-        const clear = C.filler + gapC + reveal - M.doorT;
         const kind = ce ? ce.frontKind : 'none';
+        // Bettfront liegt zwischen den Seiten: Kante = Seitenstärke + Spalt, sonst PAX-Randfuge
+        const reveal = kind === 'bed' ? t + (+s.bed.sideGap || 5) : (500 - P.doorW[50]) / 2;
+        const clear = C.filler + gapC + reveal - M.doorT;
         const need = kind === 'bed' ? 3 : 10 + (+M.handle || 0);
         if (kind !== 'none' && clear < need) {
           const minF = Math.ceil(need + M.doorT - reveal - gapC);
