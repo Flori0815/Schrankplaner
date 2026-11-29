@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=30';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=30';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=30';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=30';
-import { renderSection, sectionRange } from './sections.js?v=30';
-import { liftEval } from './bedphys.js?v=30';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=30';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=30';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=31';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=31';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=31';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=31';
+import { renderSection, sectionRange } from './sections.js?v=31';
+import { liftEval, optimizeLift } from './bedphys.js?v=31';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=31';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=31';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -155,26 +155,29 @@ function liftFields() {
   const e = bedEl(); if (!e || !e.bed || !e.bed.lift) return '';
   const B = e.bed, R = B.lift, ang = +S.view.bedAngle || 0, now = evalNow(ang), L = S.bed.lift;
   const N = v => Number.isFinite(v) ? Math.round(v) : '∞';
-  return `<b class="info">Seilzug mit Linearantrieb (im Eckschrank)</b>
-    ${selF('Antriebe', 'bed.lift.count', [[2, '2 – je Seite einer (Synchronsteuerung)'], [1, '1 – beide Seile über Seilwaage']])}
-    ${num('Nennkraft je Antrieb (N)', 'bed.lift.force', 100)}${num('Hub (mm)', 'bed.lift.stroke', 10)}${num('Geschwindigkeit (mm/s)', 'bed.lift.speed', 0.5)}
-    ${num('Einbaulänge eingefahren (mm)', 'bed.lift.retracted', 10)}${num('Wirkungsgrad je Rolle', 'bed.lift.eta', 0.01)}
-    ${chk('Seilanordnung automatisch optimieren (Anschlag, obere Rolle, Übersetzung)', 'bed.lift.auto')}
-    ${L.auto === false ? `${num('Seilanschlag am Bett (% der Bettlänge ab Achse)', 'bed.lift.pos', 2)}${num('Obere Umlenkrolle hinter Korpusvorderkante (0 = ganz hinten)', 'bed.lift.pulleyBack', 10)}
-    ${selF('Übersetzung Rollenblock (Seilweg : Hub)', 'bed.lift.k', [[0, 'automatisch (passend zum Hub)'], [1, '1:1'], [2, '2:1'], [3, '3:1'], [4, '4:1'], [5, '5:1'], [6, '6:1']])}` : ''}
-    ${num('Höhe Rollenfach über dem Bettkasten', 'bed.lift.boxH', 5)}
+  const tbl = S.bed.liftTable;
+  return `<b class="info">Seilzug mit einem Linearantrieb</b>
+    ${selF('Antrieb liegt', 'bed.lift.mount', [['top', 'oben auf dem Schrank (hinter der Zierleiste)'], ['corner', 'stehend im Eckschrank (Blindbereich)']])}
+    ${num('Nennkraft (N)', 'bed.lift.force', 100)}${num('Hub (mm)', 'bed.lift.stroke', 10)}${num('Geschwindigkeit (mm/s)', 'bed.lift.speed', 0.5)}
+    ${num('Einbaulänge eingefahren (mm)', 'bed.lift.retracted', 10)}${L.mount !== 'corner' ? num('Bauhöhe Antrieb (mm)', 'bed.lift.actH', 5) : ''}${num('Wirkungsgrad je Rolle', 'bed.lift.eta', 0.01)}
+    ${chk('Seilanschläge automatisch optimieren', 'bed.lift.auto')}
+    ${L.auto === false ? `<b class="info">Anschlag am Bettrahmen (Zarge außen)</b>${num('über Innenseite Bodenplatte (mm)', 'bed.lift.bY', 5)}${num('ab Achse entlang Bett (mm)', 'bed.lift.bZ', 10)}
+    <b class="info">Umlenkrolle am Korpus (Seitenwand innen)</b>${num('hinter Korpusvorderkante (mm)', 'bed.lift.pD', 5)}${num('über Boden (mm)', 'bed.lift.pZ', 10)}`
+    : `<div class="addrow"><button class="mini" data-act="liftfix">Optimierte Anschläge übernehmen und selbst anpassen</button></div>`}
     ${forceChart(B.curve, ang, R.force)}
-    <div class="info">Kraft je Antrieb über den Klappwinkel – kräftig: hochziehen, blass: ablassen.</div>
+    <div class="info">Kraft am Antrieb über den Klappwinkel – kräftig: hochziehen, blass: ablassen.</div>
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
-    <span>Seilanschlag / obere Rolle</span><b>${R.pos} % der Bettlänge / ${R.pulleyBack} mm hinter VK</b>
-    <span>Übersetzung</span><b>${R.k}:1 (Seilweg = ${R.k} × Hub)</b>
+    <span>Anschlag Bett</span><b>${R.disp.bY} mm über Bodenplatte, ${R.disp.bZ} mm ab Achse</b>
+    <span>Umlenkrolle Korpus</span><b>${R.disp.pD} mm hinter VK, ${R.disp.pZ} mm über Boden</b>
     <span>bei ${Math.round(ang)}°</span><b>${handText(now)}</b>
-    <span>größte Kraft je Antrieb</span><b class="${R.maxF > R.force ? 'warn' : ''}">${N(R.maxF)} N (${Number.isFinite(R.maxF) ? Math.round(R.maxF / R.force * 100) : '∞'} % der Nennkraft)</b>
+    <span>größte Antriebskraft</span><b class="${R.maxF > R.force ? 'warn' : ''}">${N(R.maxF)} N (${Number.isFinite(R.maxF) ? Math.round(R.maxF / R.force * 100) : '∞'} % der Nennkraft)</b>
     <span>Seilkraft je Seite max.</span><b>${N(R.maxT)} N</b>
-    <span>Seilweg / genutzter Hub</span><b class="${R.actTravel > R.stroke ? 'warn' : ''}">${Math.round(R.travel)} mm / ${Math.round(R.actTravel)} von ${R.stroke} mm</b>
-    <span>Hand: anschieben bis</span><b>${R.manual}° (Bett fällt erst danach von selbst)</b>
+    <span>Seilweg / Hub</span><b class="${R.travel > R.stroke ? 'warn' : ''}">${Math.round(R.travel)} / ${R.stroke} mm</b>
+    <span>Hand: anschieben bis</span><b>${R.manual}°${R.manual > R.pushTo ? ` (Schwerpunkt erst ab ${R.pushTo}°)` : ' (Schwerpunkt – kleiner geht nicht)'}</b>
     <span>Fahrzeit auf/zu</span><b>${Math.round(R.time)} s</b></div>
-    <div class="info">Je Seite ein Seil an einer Öse oben an der Zarge, hoch zur Umlenkrolle oben hinten, waagerecht zur Eckseite, durch die Seitenwand in den Eckschrank (Blindbereich an der Wand, hinter dem Bettschrank) und dort über eine Rolle nach unten zum Linearantrieb. Der Antrieb zieht über einen Rollenblock ${R.k}:1 – so passt der Seilweg in den Hub. Eingefahren = Bett zu, ausgefahren = Bett offen; die Endschalter des Antriebs begrenzen den Weg, der Spindelantrieb hält das Bett in jeder Stellung.</div>`;
+    <div class="addrow"><button class="mini" data-act="lifttable">Hub-Vergleich: nötige Kraft je Hub</button></div>
+    ${tbl ? `<div class="kv">${tbl.map(r => `<span>Hub ${r.stroke} mm</span><b>${r.ok ? `${r.F} N · ${r.t} s` : 'keine Lösung'}</b>`).join('')}</div>` : ''}
+    <div class="info">Je Seite ein Seil von einer Öse an der Zarge zur Umlenkrolle an der Seitenwand${R.mount === 'top' ? ', durch den Deckel nach oben und auf dem Schrank zur Seilwaage an der Kolbenstange. Der Antrieb liegt auf dem Deckel hinter der Zierleiste.' : ', oben zur Eckseite, durch die Seitenwand in den Eckschrank zur Seilwaage am stehenden Antrieb.'} Seilweg = Hub (keine Übersetzung); die Endschalter begrenzen den Weg, die Spindel hält das Bett in jeder Stellung.</div>`;
 }
 
 function bedFields() {
@@ -438,6 +441,7 @@ function onChange(e) {
   if (t.type === 'number' || typeof old === 'number' || (t.tagName === 'SELECT' && typeof old !== 'string' && /^-?\d+(\.\d+)?$/.test(v))) { v = parseFloat(v); if (!isFinite(v)) return; }
   if (t.dataset.outer) { applyOuter(path, v); renderAll(); return; }
   setP(path, v);
+  if (path.startsWith('bed.') || path.startsWith('room.') || path.startsWith('mat.')) S.bed.liftTable = null;   // Hub-Vergleich veraltet
   if (path.endsWith('.type') && path.includes('.sections.') && !path.includes('.items.')) {
     const sec = getP(path.replace(/\.type$/, ''));
     if (v === 'custom' && !sec.innerW) sec.innerW = S.pax.innerW[sec.size || 50];
@@ -531,6 +535,19 @@ document.addEventListener('click', e => {
     case 'fmode': S.view.frontMode = b.dataset.m; saveLocal(S); renderToolbar(); renderView(); return;
     case 'zreset': zoom.cur && zoom.cur.reset(); return;
     case 'doors3d': doorsOpen = !doorsOpen; v3d && v3d.setDoors(doorsOpen); renderToolbar(); return;
+    case 'liftfix': {
+      const e = bedEl(); if (!e || !e.bed.lift) return;
+      Object.assign(S.bed.lift, e.bed.lift.disp, { auto: false }); break;
+    }
+    case 'lifttable': {
+      const e = bedEl(); if (!e || !e.bed.liftCtx) return;
+      const sp = +S.bed.lift.speed || 5;
+      S.bed.liftTable = [300, 450, 600, 800, 1000].map(stroke => {
+        const r = optimizeLift({ ...e.bed.liftCtx, stroke });
+        return { stroke, ok: r.ok, F: Math.ceil(r.sm.maxF / 100) * 100, t: Math.round(r.sm.travel / sp) };
+      });
+      break;
+    }
     case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
@@ -586,7 +603,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=30').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=31').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

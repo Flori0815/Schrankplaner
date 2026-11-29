@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 11,
+    version: 12,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -77,10 +77,10 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
-      // Seilzug mit Linearantrieb: je Seite ein Seil am Bettkasten, oben hinten über Umlenkrollen zur Eckseite,
-      // durch die Seitenwand in den Eckschrank (Blindbereich an der Wand), dort zieht ein Linearantrieb über
-      // einen Rollenblock k:1 (Seilweg = k × Hub). auto = Anschlag, Rolle und k werden optimiert.
-      lift: { auto: true, count: 2, force: 3000, stroke: 450, speed: 5, retracted: 620, eta: 0.95, pos: 50, pulleyBack: 0, k: 0, boxH: 100 },
+      // Seilzug mit einem Linearantrieb (Seilweg = Hub): je Seite ein Seil vom Bettrahmen (Zarge) über eine
+      // Umlenkrolle am Korpus (frei wählbar) zur Seilwaage an der Kolbenstange. auto = Anschläge optimieren.
+      // Anschlag Bett: bY über Bodenplatte, bZ ab Achse; Rolle Korpus: pD hinter Vorderkante, pZ über Boden.
+      lift: { auto: true, mount: 'top', force: 6000, stroke: 450, speed: 5, retracted: 620, actH: 65, eta: 0.95, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
@@ -115,7 +115,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -167,6 +167,11 @@ export function migrate(s) {
     // Seilwinde entfällt, stattdessen Linearantrieb im Eckschrank
     s.version = 11;
     if (s.bed) delete s.bed.winch;
+  }
+  if (s.version === 11) {
+    // ein Antrieb ohne Übersetzung, Anschläge frei
+    s.version = 12;
+    if (s.bed) delete s.bed.lift;
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
