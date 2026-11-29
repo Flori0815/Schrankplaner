@@ -80,7 +80,7 @@ export function defaultState() {
       // Seilzug mit einem Linearantrieb (Seilweg = Hub): je Seite ein Seil vom Bettrahmen (Zarge) über eine
       // Umlenkrolle am Korpus (frei wählbar) zur Seilwaage an der Kolbenstange. auto = Anschläge optimieren.
       // Anschlag Bett: bY über Bodenplatte, bZ ab Achse; Rolle Korpus: pD hinter Vorderkante, pZ über Boden.
-      lift: { auto: true, mount: 'top', force: 6000, stroke: 450, speed: 5, retracted: 620, actH: 65, eta: 0.95, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
+      lift: { auto: true, mount: 'top', minRate: 2, force: 6000, stroke: 450, speed: 5, retracted: 620, actH: 65, eta: 0.95, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,

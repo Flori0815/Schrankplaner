@@ -4,8 +4,9 @@
 //   d = −Y·cosθ + Z·sinθ,   z = Y·sinθ + Z·cosθ
 //
 // Je Seite ein Seil: Anschlag am Bettrahmen B (Zarge außen, Bettkoordinaten) → Umlenkrolle P am Korpus
-// (Seitenwand innen, frei wählbar, Achskoordinaten) → nach oben bzw. zum Antrieb. Beide Seile enden an einer
-// Seilwaage an der Kolbenstange des Antriebs (oben auf dem Schrank oder im Eckschrank).
+// (Seitenwand innen, frei wählbar, Achskoordinaten) → nach oben zum Antrieb. Der Antrieb ist an einem Ende fest
+// angeschraubt und DRÜCKT: Seil 1 läuft direkt zum Stangenkopf, Seil 2 wird einmal um das feste Ende des Antriebs
+// umgelenkt und kommt von der anderen Seite zum Stangenkopf. Ausgefahren = Bett zu, eingefahren = Bett offen.
 const G = 9.81;
 export const pos = (Y, Z, th) => [-Y * Math.cos(th) + Z * Math.sin(th), Y * Math.sin(th) + Z * Math.cos(th)];
 const toBed = pos;   // gleiche Drehung: Korpuspunkt (d, z) → Bettkoordinaten (Y, Z)
@@ -22,8 +23,10 @@ export function liftEval(phys, a, deg) {
   if (Mg <= 0) slack = true;                                    // Bett fällt nicht von selbst: anschieben
   else if (lever < 1) { noHold = true; T = Infinity; }          // Seil läuft durch (oder hinter) die Achse
   else T = Mg * 1000 / lever / 2;                               // N je Seil
-  const ek = Math.pow(a.eta, a.m);
-  return { Mg, T, F: 2 * T / ek, Fdown: 2 * T * ek, lever, Lr, slack, noHold };
+  // Antrieb DRÜCKT (Ausfahren = Bett zu): Seil 1 direkt an die Stange, Seil 2 einmal um den Antrieb umgelenkt
+  const e1 = Math.pow(a.eta, a.m), e2 = e1 * a.eta;
+  const rate = lever * Math.PI / 180;                           // Seilweg je Grad Bettwinkel (mm/°)
+  return { Mg, T, F: T / e1 + T / e2, Fdown: T * e1 + T * e2, lever, rate, Lr, slack, noHold };
 }
 
 export function curve(phys, a, step = 3) {
@@ -39,7 +42,8 @@ export function liftSummary(phys, a, step = 1) {
   let pullTo = 0;                                               // Seil zieht im letzten Stück nicht mehr zu
   for (const p of c) { if (p.lever <= 1) pullTo = p.a; else break; }
   const fin = c.filter(p => Number.isFinite(p.F));
-  return { maxF: Math.max(...c.map(p => p.F)), maxFdown: Math.max(...fin.map(p => p.Fdown), 0), maxT: Math.max(...c.map(p => p.T)),
+  return { rate0: c[0].rate, minRate: Math.min(...c.filter(p => p.a <= 5).map(p => p.rate)),   // geschlossener Bereich 0–5°
+     maxF: Math.max(...c.map(p => p.F)), maxFdown: Math.max(...fin.map(p => p.Fdown), 0), maxT: Math.max(...c.map(p => p.T)),
     travel, pushTo, pullTo, manual: Math.max(pushTo, pullTo), Lmin: Math.min(...Ls), Lmax: Math.max(...Ls), noHold: c.some(p => p.noHold) };
 }
 
@@ -79,6 +83,7 @@ export function optimizeLift(ctx) {
     if (sm.travel > ctx.stroke - 10) pen += (sm.travel - ctx.stroke + 10) * 200;
     pen += ropeClash(a, ctx.front) * 2000;
     pen += (sm.manual - sm.pushTo) * 300;                      // Handbereich über den Schwerpunkt hinaus
+    if (sm.minRate < ctx.minRate) pen += (ctx.minRate - sm.minRate) * 3000;   // Seilweg/Grad auch geschlossen groß genug
     return { score: (Number.isFinite(sm.maxF) ? sm.maxF : 1e6) + pen, ok: pen === 0 || (pen < 300 * 3 && !sm.noHold && sm.travel <= ctx.stroke - 10 && !ropeClash(a, ctx.front)), sm };
   };
   let best = null;
@@ -100,5 +105,5 @@ export function optimizeLift(ctx) {
   const v = Object.fromEntries(keys.map(k => [k, Math.round(best.v[k])]));
   const fin = evalV(v, 1);
   const a = mk(v);
-  return { v, ok: !fin.sm.noHold && fin.sm.travel <= ctx.stroke && !ropeClash(a, ctx.front), sm: fin.sm };
+  return { v, ok: !fin.sm.noHold && fin.sm.travel <= ctx.stroke && !ropeClash(a, ctx.front) && fin.sm.minRate >= ctx.minRate - 0.05, sm: fin.sm };
 }
