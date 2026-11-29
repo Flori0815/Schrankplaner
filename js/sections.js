@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=19';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=20';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -26,7 +26,7 @@ const ORDER = ['frame', 'side', 'bottom', 'top', 'shelf', 'bedfront', 'bedframe'
 
 export function catOf(b) {
   if (b.isDoor) return 'door';
-  const n = (b.cut && b.cut.name) || '';
+  const n = (b.cut && b.cut.name) || b.label || '';
   switch (b.mat) {
     case 'item': return 'item';
     case 'rost': return 'rost';
@@ -52,8 +52,57 @@ export function catOf(b) {
 const r1 = v => Math.round(v * 10) / 10;
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
+// konvexe Hülle (2D) und Schnitt einer konvexen Hülle mit einer Geraden
+function hull(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of [...p].reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function hullCut(h, k, v) {   // Werte der anderen Koordinate, wo die Hülle die Gerade (Koordinate k = v) schneidet
+  const o = 1 - k, out = [];
+  for (let i = 0; i < h.length; i++) {
+    const a = h[i], b = h[(i + 1) % h.length];
+    if ((a[k] - v) * (b[k] - v) <= 0 && a[k] !== b[k]) out.push(a[o] + (b[o] - a[o]) * (v - a[k]) / (b[k] - a[k]));
+    else if (a[k] === v) out.push(a[o]);
+  }
+  return out.length ? [Math.min(...out), Math.max(...out)] : null;
+}
+// Schnitt eines gedrehten Bettteils (Ecken in Weltkoordinaten). planeAxis 0=x, 1=y, 2=z.
+// Rückgabe: Polygon [[h, z]] in Schnittkoordinaten (h = waagerechte Koordinate der Ansicht) oder null.
+function rotSection(s, b, view, planeAxis, pv, hor) {
+  const W = s.room.back;
+  // Drehebene: Achse, entlang der sich die Ecken ändern und die nicht die Bettachse ist
+  const n = { back: 1, left: 0, right: 0 }[b.bedView];   // Weltachse der Bettbewegung (Tiefe des Laufs)
+  const u = 1 - n;
+  const H = hull(b.corners.map(c => [c[n], c[2]]));
+  const uMin = Math.min(...b.corners.map(c => c[u])), uMax = Math.max(...b.corners.map(c => c[u]));
+  const pt = (wn, wu) => { const p = [0, 0]; p[n] = wn; p[u] = wu; return p; };
+  if (planeAxis === u) {
+    if (pv < uMin || pv > uMax) return null;
+    return H.map(([wn, z]) => [hor(...pt(wn, pv)), z]);
+  }
+  if (planeAxis === n) {
+    const zi = hullCut(H, 0, pv); if (!zi) return null;
+    const h0 = hor(...pt(pv, uMin)), h1 = hor(...pt(pv, uMax));
+    return [[Math.min(h0, h1), zi[0]], [Math.max(h0, h1), zi[0]], [Math.max(h0, h1), zi[1]], [Math.min(h0, h1), zi[1]]];
+  }
+  return null;
+}
+function rotHoriz(b, z) {   // waagerechter Schnitt: Rechteck in Weltkoordinaten
+  const n = { back: 1, left: 0, right: 0 }[b.bedView], u = 1 - n;
+  const H = hull(b.corners.map(c => [c[n], c[2]]));
+  const di = hullCut(H, 1, z); if (!di) return null;
+  const min = [0, 0], max = [0, 0];
+  min[n] = di[0]; max[n] = di[1];
+  min[u] = Math.min(...b.corners.map(c => c[u])); max[u] = Math.max(...b.corners.map(c => c[u]));
+  return { min, max };
+}
+
 function solids(sc) {
-  return [...sc.boxes, ...sc.doors.map(d => ({ min: d.min, max: d.max, isDoor: true, elemId: d.elemId, label: d.label }))];
+  return [...sc.boxes.filter(b => !b.noRender), ...sc.doors.map(d => ({ min: d.min, max: d.max, isDoor: true, elemId: d.elemId, label: d.label }))];
 }
 function tip(b, cat) {
   const e = [0, 1, 2].map(i => r1(b.max[i] - b.min[i]));
@@ -72,7 +121,17 @@ export function renderSection(s, sc, el, type, pos) {
   let g = '', vb;
   const Hroom = s.room.height;
   if (type === 'quer' || type === 'laengs') {
+    const W = s.room.back, Dr = s.room.depth;
+    // Schnittebene in Weltkoordinaten
+    const planeAxis = type === 'quer' ? (view === 'back' ? 0 : 1) : (view === 'back' ? 1 : 0);
+    const pv = type === 'quer' ? (view === 'back' ? pos : view === 'left' ? Dr - pos : pos) : (view === 'back' ? pos : view === 'left' ? pos : W - pos);
+    const hor = (x, y) => proj(s, view, x, y)[type === 'quer' ? 1 : 0];
     for (const b of all) {
+      if (b.corners) {
+        const poly = rotSection(s, b, view, planeAxis, pv, hor);
+        if (poly) { const hs = poly.map(q => q[0]), zs = poly.map(q => q[1]); cut.push({ b, poly, p: { u0: Math.min(...hs), u1: Math.max(...hs), d0: Math.min(...hs), d1: Math.max(...hs), z0: Math.min(...zs), z1: Math.max(...zs) }, cat: catOf(b) }); }
+        continue;
+      }
       const p = projBox(s, view, b);
       if (type === 'quer' ? (p.u0 <= pos && pos <= p.u1) : (p.d0 <= pos && pos <= p.d1)) cut.push({ b, p, cat: catOf(b) });
     }
@@ -84,6 +143,7 @@ export function renderSection(s, sc, el, type, pos) {
     if (type === 'quer') g += `<rect x="-120" y="${-Hroom - 60}" width="120" height="${Hroom + 60}" class="secwall"/>`;
     g += `<rect x="${xmin}" y="0" width="${xmax - xmin}" height="60" class="secwall"/><rect x="${xmin}" y="${-Hroom - 60}" width="${xmax - xmin}" height="60" class="secwall"/>`;
     for (const a of cut) {
+      if (a.poly) { g += `<polygon points="${a.poly.map(q => `${q[0]},${-q[1]}`).join(' ')}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</polygon>`; continue; }
       const [x0, x1] = H(a);
       g += `<rect x="${x0}" y="${-a.p.z1}" width="${x1 - x0}" height="${a.p.z1 - a.p.z0}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</rect>`;
     }
@@ -99,7 +159,10 @@ export function renderSection(s, sc, el, type, pos) {
     g += `<text x="${(xmin + xmax) / 2}" y="${-Hroom - 120}" text-anchor="middle" class="title">${type === 'quer' ? `Querschnitt bei ${Math.round(pos)} mm (Wandabwicklung)` : `Längsschnitt ${Math.round(pos)} mm vor der Wand`}</text>`;
     vb = [xmin - 200, -Hroom - 260, xmax - xmin + 900, Hroom + 600];
   } else {
-    for (const b of all) if (b.min[2] <= pos && pos <= b.max[2]) cut.push({ b, cat: catOf(b) });
+    for (const b of all) {
+      if (b.corners) { const r = rotHoriz(b, pos); if (r) cut.push({ b: { ...b, min: [r.min[0], r.min[1], b.min[2]], max: [r.max[0], r.max[1], b.max[2]] }, cat: catOf(b) }); continue; }
+      if (b.min[2] <= pos && pos <= b.max[2]) cut.push({ b, cat: catOf(b) });
+    }
     cut.sort((a, b) => ORDER.indexOf(a.cat) - ORDER.indexOf(b.cat));
     // Ausschnitt um das Element
     const mineB = all.filter(b => b.elemId === el.id);

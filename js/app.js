@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=19';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=19';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=19';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=19';
-import { renderSection, sectionRange } from './sections.js?v=19';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=19';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=19';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=20';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=20';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=20';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=20';
+import { renderSection, sectionRange } from './sections.js?v=20';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=20';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=20';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -140,9 +140,11 @@ function bedFields() {
     ${num('Achse Ø', 'bed.rodD')}${num('Achse hinter Korpusvorderkante', 'bed.axisInset')}
     ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
     ${num('Lattenrost höher setzen um', 'bed.raise', 5)}
+    <b class="info">Lage Bettkasten (eingeklappt)</b>
+    ${chk('Automatisch: Fußende bündig mit Frontoberkante', 'bed.shiftAuto')}${S.bed.shiftAuto === false ? num('Bettkasten nach oben verschieben', 'bed.frameShift', 5) : ''}
     ${num('Matratze kg', 'bed.matKg')}${num('Lattenrost kg (je)', 'bed.rostKg')}
     <div class="kv"><span>Rahmen außen</span><b>${r0(bd.foW)} × ${r0(bd.foL)}</b><span>Schrank außen breit</span><b>${r0(bd.outerW)}</b>
-    ${el && el.bed ? `<span>Achse über Boden / hinter Vorderkante</span><b>${r0(el.bed.axisZ)} / ${r0(el.bed.axisD)} mm</b><span>Bett ausgeklappt über Boden</span><b>${r0(el.bed.floorGap)} mm</b><span>Achse Länge / Gewicht</span><b>${r0(el.bed.rodL)} mm / ${el.bed.rodKg.toFixed(1)} kg</b><span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
+    ${el && el.bed ? `<span>Verschiebung Bettkasten</span><b>${r0(el.bed.shift)} mm (max. ${r0(el.bed.shiftMax)})</b><span>Front steht am Fußende frei über</span><b class="${el.bed.overhang > 50 ? 'warn' : ''}">${r0(el.bed.overhang)} mm</b><span>Achse über Boden / hinter Vorderkante</span><b>${r0(el.bed.axisZ)} / ${r0(el.bed.axisD)} mm</b><span>Bett ausgeklappt über Boden</span><b>${r0(el.bed.floorGap)} mm</b><span>Achse Länge / Gewicht</span><b>${r0(el.bed.rodL)} mm / ${el.bed.rodKg.toFixed(1)} kg</b><span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
     <span>Platz Zarge–Seite je Seite</span><b>${r0(el.bed.mech)} mm</b>${el.bedFronts ? `<span>Bettfronten</span><b>${el.bedFronts.map(r0).join(' / ')}</b>` : ''}
     <span>Ausladung</span><b>${r0(el.bed.openReach)} mm</b>${el.bed.passage !== undefined ? `<span>Durchgang offen</span><b>${r0(el.bed.passage)} mm</b>` : ''}` : ''}</div>
     <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Gasdruckfedern als Hubhilfe nach Bettgewicht auslegen. Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
@@ -214,7 +216,7 @@ function legend() {
 function renderToolbar() {
   if (tab === 'front') tb.innerHTML = `<button data-act="fmode" data-m="doors" class="${S.view.frontMode === 'doors' ? 'on' : ''}">Mit Türen</button><button data-act="fmode" data-m="inside" class="${S.view.frontMode !== 'doors' ? 'on' : ''}">Innenansicht</button><button data-act="zreset">Zoom zurücksetzen</button><span class="info">Mausrad: Zoom · Ziehen: verschieben · Klick: auswählen</span>`;
   else if (tab === 'top') tb.innerHTML = `<label>Schnitthöhe <input type="number" data-path="view.cutZ" value="${S.view.cutZ}" style="width:90px"> mm</label><button data-act="zreset">Zoom zurücksetzen</button><span class="info">Gestrichelt: Türschwenkbereiche und ausgeklapptes Bett</span>`;
-  else if (tab === '3d') tb.innerHTML = `<button data-act="doors3d" class="${doorsOpen ? 'on' : ''}">Türen ${doorsOpen ? 'schließen' : 'öffnen'}</button><button data-act="bed3d" class="${bedOpen ? 'on' : ''}">Bett ${bedOpen ? 'einklappen' : 'ausklappen'}</button><button data-act="room3d">Raum ein/aus</button><button data-act="hidedoors">Türen ein/aus</button><button data-act="cat3d" class="${v3d && v3d.catColors ? 'on' : ''}">Bauteilfarben</button>`;
+  else if (tab === '3d') tb.innerHTML = `<button data-act="doors3d" class="${doorsOpen ? 'on' : ''}">Türen ${doorsOpen ? 'schließen' : 'öffnen'}</button><button data-act="bed3d" class="${(+S.view.bedAngle || 0) > 45 ? 'on' : ''}">Bett ${(+S.view.bedAngle || 0) > 45 ? 'einklappen' : 'ausklappen'}</button><button data-act="room3d">Raum ein/aus</button><button data-act="hidedoors">Türen ein/aus</button><button data-act="cat3d" class="${v3d && v3d.catColors ? 'on' : ''}">Bauteilfarben</button>`;
   else if (tab === 'sec') {
     const el = secElement(), [lo, hi, def] = sectionRange(S, el, secType);
     const pos = secPos ?? def;
@@ -226,6 +228,25 @@ function renderToolbar() {
   else if (tab === 'drill') tb.innerHTML = `<label>Seitenwand <select id="drillsel">${drills.map((d, i) => `<option value="${i}" ${i === drillSel ? 'selected' : ''}>${esc(d.label)} – ${d.side === 'L' ? 'linke' : 'rechte'} Seite</option>`).join('')}</select></label><button data-act="zreset">Zoom zurücksetzen</button><button data-act="csv" data-what="drill">CSV</button>`;
   else if (tab === 'plan') tb.innerHTML = `<label>Platte <input type="number" data-path="cut.sheetW" value="${S.cut.sheetW}" style="width:70px"> × <input type="number" data-path="cut.sheetH" value="${S.cut.sheetH}" style="width:70px"> mm</label><label>Eiche <input type="number" data-path="cut.oakW" value="${S.cut.oakW}" style="width:70px"> × <input type="number" data-path="cut.oakH" value="${S.cut.oakH}" style="width:60px"> mm</label><label>Sägefuge <input type="number" data-path="cut.kerf" value="${S.cut.kerf}" style="width:55px"> mm</label><label><input type="checkbox" data-path="cut.rotate" ${S.cut.rotate ? 'checked' : ''}> Teile drehen (ohne Maserrichtung)</label><button data-act="print">Drucken</button>`;
   else tb.innerHTML = `<button data-act="csv" data-what="cut">Zuschnitt CSV</button><button data-act="csv" data-what="shop">Einkauf CSV</button><button data-act="print">Drucken</button>`;
+  if (['front', 'top', '3d', 'sec'].includes(tab) && sc.beds.length) {
+    const a = +S.view.bedAngle || 0;
+    tb.insertAdjacentHTML('beforeend', `<label class="bedang">Bett-Klappwinkel <input id="bedang" type="range" min="0" max="90" step="1" value="${a}" style="width:160px"><b id="bedangv">${a}°</b></label>`);
+  }
+}
+
+// Klappwinkel: 3D sofort, 2D/Schnitte neu berechnen (gedrosselt)
+let angPending = null;
+function setBedAngle(v, final) {
+  S.view.bedAngle = Math.max(0, Math.min(90, v));
+  const lab = $('#bedangv'); if (lab) lab.textContent = `${Math.round(S.view.bedAngle)}°`;
+  if (v3d) v3d.setBedAngle(S.view.bedAngle);
+  if (tab === '3d' && !final) return;
+  if (angPending) return;
+  angPending = requestAnimationFrame(() => {
+    angPending = null;
+    sc = buildScene(S); drills = drillData(sc, S); saveLocal(S);
+    if (tab !== '3d') renderView();
+  });
 }
 
 function renderView() {
@@ -236,7 +257,7 @@ function renderView() {
   else if (tab === 'top') { view.innerHTML = renderTop(S, sc, sel, S.view.cutZ); zoom.cur = panZoom(view.querySelector('svg'), zoom.top); }
   else if (tab === '3d') {
     if (!v3d) { view3d.innerHTML = ''; v3d = new View3D(view3d, id => { sel = id; renderAll(false); }); }
-    v3d.update(S, sc, sel); v3d.setDoors(doorsOpen); v3d.setBed(bedOpen);
+    v3d.update(S, sc, sel); v3d.setDoors(doorsOpen); v3d.setBedAngle(+S.view.bedAngle || 0);
   } else if (tab === 'drill') renderDrillTab();
   else if (tab === 'sec') {
     const el = secElement(); if (!el) { view.innerHTML = '<p>Kein Element.</p>'; return; }
@@ -314,6 +335,7 @@ function onChange(e) {
   const t = e.target;
   if (t.id === 'drillsel') { drillSel = +t.value; renderView(); return; }
   if (t.id === 'secel') { sel = t.value; renderAll(false); return; }
+  if (t.id === 'bedang') { setBedAngle(+t.value, true); return; }
   if (t.id === 'sectype') { secType = t.value; secKey = ''; renderView(); renderToolbar(); return; }
   if (t.id === 'secpos' || t.id === 'secposn') { secPos = +t.value; renderView(); renderToolbar(); return; }
   if (t.dataset.price !== undefined) {
@@ -350,6 +372,7 @@ function applyOuter(path, v) {
 let liveT = null;
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'bedang') { setBedAngle(+t.value, false); return; }
   if (t.id === 'secpos') { secPos = +t.value; const n = $('#secposn'); if (n) n.value = Math.round(secPos); renderView(); return; }
   if (t.type !== 'number' || !t.dataset.path || t.dataset.path.startsWith('view.')) return;
   const v = parseFloat(t.value); if (!isFinite(v)) return;
@@ -419,7 +442,7 @@ document.addEventListener('click', e => {
     case 'fmode': S.view.frontMode = b.dataset.m; saveLocal(S); renderToolbar(); renderView(); return;
     case 'zreset': zoom.cur && zoom.cur.reset(); return;
     case 'doors3d': doorsOpen = !doorsOpen; v3d && v3d.setDoors(doorsOpen); renderToolbar(); return;
-    case 'bed3d': bedOpen = !bedOpen; v3d && v3d.setBed(bedOpen); renderToolbar(); return;
+    case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
     case 'hidedoors': if (v3d) { v3d.showDoors = !v3d.showDoors; v3d.update(S, sc, sel); } return;
@@ -474,7 +497,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=19').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=20').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=19';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=19';
+import { INTERIOR } from './catalog.js?v=20';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=20';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
@@ -177,7 +177,7 @@ export function renderTop(s, sc, selId, cutZ) {
   // Schrankzone (Sicherheitsabstand)
   g += `<polyline points="${gp},${R.left - gp} ${gp},${gp} ${W - gp},${gp} ${W - gp},${R.right - gp}" class="zone"/>`;
   // Bauteile im Schnitt
-  for (const b of sc.boxes.filter(b => b.min[2] <= cutZ && b.max[2] >= cutZ)) {
+  for (const b of sc.boxes.filter(b => !b.noRender && b.min[2] <= cutZ && b.max[2] >= cutZ)) {
     const c = b.color ? [b.color, '#777'] : (MAT[b.mat] || MAT.mpx);
     g += `<rect x="${b.min[0]}" y="${b.min[1]}" width="${b.max[0] - b.min[0]}" height="${b.max[1] - b.min[1]}" fill="${c[0]}" stroke="${c[1]}" stroke-width="3" data-id="${b.elemId}"/>`;
   }
