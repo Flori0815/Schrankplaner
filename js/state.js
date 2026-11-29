@@ -104,7 +104,9 @@ export function defaultState() {
     plinthH: 30,               // Sockel-/Podesthöhe aller Korpusse (Korpus + Türen wandern mit)
     view: { frontMode: 'doors', cutZ: 1000, bedAngle: 0 },
     cut: { kerf: 4, sheetW: 2500, sheetH: 1250, oakW: 2400, oakH: 600, rotate: true },   // Schnittplan (Eiche: Leimholzplatte)
-    prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
+    prices: { door: 50, doorBare: 35, items: {} },   // Front mit Scharnieren / ohne Scharniere; übrige Preise in der Einkaufsliste
+    // Aktion: x € je volle y € Einkaufswert PAX/KOMPLEMENT
+    promo: { on: true, name: 'IKEA Family Angebot', per: 100, off: 10, from: '2026-10-30', to: '2026-11-30' },
   };
 }
 

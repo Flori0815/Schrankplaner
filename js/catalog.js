@@ -2,7 +2,9 @@
 // sofern nicht anders angegeben). Preise sind in der Kaufhilfe nicht enthalten.
 
 export const DOOR_STYLES = {
-  forsand_w:   { profile: 'flat', name: 'FORSAND weiß', color: '#f3f2ee', art: { '50x195': '403.910.92', '50x229': '603.910.91', '25x195': '204.236.02', '25x229': '804.236.04' } },
+  // artSet: getrennte Artikel mit / ohne Scharniere (Nutzerangabe 11/2026)
+  forsand_w:   { profile: 'flat', name: 'FORSAND weiß', color: '#f3f2ee', art: { '50x195': '403.910.92', '50x229': '603.910.91', '25x195': '204.236.02', '25x229': '804.236.04' },
+    artSet: { '50x229': { hinge: '794.362.59', bare: '905.109.31' } } },
   forsand_ew:  { profile: 'flat', name: 'FORSAND Eicheneffekt weiß lasiert', color: '#dccdb3', art: { '50x195': '904.349.61', '50x229': '304.349.64', '25x195': '004.848.80', '25x229': '804.848.81' } },
   forsand_gb:  { profile: 'flat', name: 'FORSAND graubeige', color: '#bdb3a2', art: { '50x195': '905.109.26', '50x229': '905.109.31', '25x195': '306.329.64', '25x229': '806.329.66' } },
   forsand_dg:  { profile: 'flat', name: 'FORSAND dunkelgrau', color: '#5d5f60', art: { '50x195': '405.109.24', '50x229': '505.109.28', '25x195': '506.329.63', '25x229': '006.329.65' } },

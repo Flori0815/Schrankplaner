@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=43';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=43';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=43';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=43';
-import { renderSection, sectionRange } from './sections.js?v=43';
-import { liftEval } from './bedphys.js?v=43';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=43';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=43';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=44';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=44';
+import { cutList, shopList, promoCalc, drillData, toCSV } from './lists.js?v=44';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=44';
+import { renderSection, sectionRange } from './sections.js?v=44';
+import { liftEval } from './bedphys.js?v=44';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=44';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=44';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -502,12 +502,22 @@ function renderLists() {
   const cl = cutList(sc), sl = shopList(sc, S, fplan, splan);
   const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
   const total = sl.reduce((a, x) => a + (x.sum || 0), 0), missing = sl.filter(x => x.sum === null).length;
+  const pc = promoCalc(sl, S);
+  const dfmt = d => d ? d.split('-').reverse().join('.') : '';
   let h = `<h3>Einkaufsliste</h3>
-    <div class="kv" style="max-width:520px"><span>Summe (eingetragene Preise)</span><b>${eur(total)}</b>${missing ? `<span>Positionen ohne Preis</span><b class="warn">${missing}</b>` : ''}<span>Front 50 inkl. Scharnier</span><b><input type="number" data-path="prices.door" value="${S.prices.door}" style="width:80px"> €</b><span>Front 25 (leer = wie 50)</span><b><input type="number" data-path="prices.door25" value="${S.prices.door25 ?? ''}" style="width:80px"> €</b></div>
-    <table><tr><th>Anz.</th><th>Artikel</th><th>Art.-Nr.</th><th>Einzelpreis €</th><th>Summe</th><th>Hinweis</th></tr>${sl.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td>${esc(x.art)}</td><td class="n">${x.fixed ? (x.unit ? eur(x.unit) : '–') : `<input type="number" step="0.01" min="0" data-price="${esc(x.pkey)}" value="${x.unit ?? ''}" placeholder="Preis" style="width:90px">`}</td><td class="n">${x.sum !== null ? eur(x.sum) : ''}</td><td>${esc(x.note || '')}</td></tr>`).join('')}</table>
+    <div class="kv" style="max-width:560px"><span>Summe (eingetragene Preise)</span><b>${eur(total)}</b>${missing ? `<span>Positionen ohne Preis</span><b class="warn">${missing}</b>` : ''}
+    ${pc ? `<span>${esc(pc.name)}: ${pc.off} € je volle ${pc.per} € PAX/KOMPLEMENT (${dfmt(pc.from)}–${dfmt(pc.to)})</span><b class="${pc.valid ? '' : 'warn'}">${pc.valid ? '' : 'abgelaufen/nicht gültig · '}Aktionswert ${eur(pc.eligible)}</b>
+    <span>Ersparnis</span><b>−${eur(pc.discount)}</b><span>noch bis zur nächsten Stufe (−${pc.nextOff} €)</span><b>${eur(pc.toNext)}</b>
+    <span>Summe nach Aktion</span><b>${eur(total - (pc.valid ? pc.discount : 0))}</b>` : ''}
+    <span>Front 50 mit Scharnieren</span><b><input type="number" data-path="prices.door" value="${S.prices.door}" style="width:80px"> €</b>
+    <span>Front ohne Scharniere (Bett, Wange, Zuschnitt)</span><b><input type="number" data-path="prices.doorBare" value="${S.prices.doorBare ?? ''}" style="width:80px"> €</b>
+    <span>Front 25 (leer = wie 50)</span><b><input type="number" data-path="prices.door25" value="${S.prices.door25 ?? ''}" style="width:80px"> €</b>
+    <span>Aktion berücksichtigen</span><b><input type="checkbox" data-path="promo.on" ${S.promo && S.promo.on ? 'checked' : ''}></b></div>
+    <div class="info">★ = Aktionsartikel (PAX-Fronten, KOMPLEMENT)</div>
+    <table><tr><th>Anz.</th><th>Artikel</th><th>Art.-Nr.</th><th>Einzelpreis €</th><th>Summe</th><th>Hinweis</th></tr>${sl.map(x => `<tr><td class="n">${x.qty}</td><td>${x.promo ? '★ ' : ''}${esc(x.name)}</td><td>${esc(x.art)}</td><td class="n">${x.fixed ? (x.unit ? eur(x.unit) : '–') : `<input type="number" step="0.01" min="0" data-price="${esc(x.pkey)}" value="${x.unit ?? ''}" placeholder="Preis" style="width:90px">`}</td><td class="n">${x.sum !== null ? eur(x.sum) : ''}</td><td>${esc(x.note || '')}</td></tr>`).join('')}</table>
     <div class="note">Front-Preis gilt für alle PAX-Türen (50/25) inkl. Scharnier, auch für Türen, die zugeschnitten werden. Andere Preise trägst du einmal ein, sie werden gespeichert. Artikelnummern aus der IKEA-Kaufhilfe 10/2026.</div>
     <h3>Zuschnittliste Multiplex / Rückwand</h3><div class="info">Maße in mm, L × B. Plattenbedarf siehe Reiter „Schnittplan“.</div>
-    <table><tr><th>Anz.</th><th>Teil</th><th>Werkstoff</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td>${esc(x.mat)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
+    <table><tr><th>Anz.</th><th>Teil</th><th>Werkstoff</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td>${x.promo ? '★ ' : ''}${esc(x.name)}</td><td>${esc(x.mat)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
   view.innerHTML = h;
 }
 
@@ -753,7 +763,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=43').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=44').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
