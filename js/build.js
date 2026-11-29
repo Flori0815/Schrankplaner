@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=10';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=11';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -233,10 +233,53 @@ export function buildScene(s) {
   const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
   for (const e of sc.elements) { e.u0 = conv(e.view, e.u0); e.u1 = conv(e.view, e.u1); }
   for (const bl of sc.blocked) { bl.u0 = conv(bl.view, bl.u0); bl.u1 = conv(bl.view, bl.u1); }
+  endCladding(s, sc);
   sweepCheck(sc);
   roomChecks(s, sc);
   return sc;
 }
+
+// Abschlusswangen: offene Seitenwand am freien Ende einer Flanke mit PAX-Fronten verkleiden
+// (einzige Stelle mit Zuschnitt: vorn eine ganze Tür, hinten das Reststück)
+function endCladding(s, sc) {
+  const d = sc.d, M = s.mat, P = s.pax, g = +s.room.gap || 0, W = s.room.back;
+  const style = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
+  const prof = styleProfile(s);
+  for (const side of ['left', 'right']) {
+    const run = s.runs[side];
+    if (!run.endCladding) continue;
+    const carc = sc.boxes.filter(b => b.views.includes(side) && ['mpx', 'back', 'frame'].includes(b.mat) && !b.bedPart);
+    if (!carc.length) continue;
+    const yEnd = Math.max(...carc.map(b => b.max[1]));
+    // Tiefe der Wange: vom Wandabstand bis zur Frontebene
+    const endB = carc.filter(b => b.max[1] >= yEnd - M.t - 1);   // nur die Endseitenwand
+    const front = side === 'left' ? Math.max(...endB.map(b => b.max[0])) : Math.min(...endB.map(b => b.min[0]));
+    const Dc = (side === 'left' ? front - g : W - g - front) + M.doorT;
+    const id = `endclad_${side}`, label = `Abschlusswange ${side === 'left' ? 'links (Tür)' : 'rechts (Bett)'}`;
+    // Stücke von vorn: ganze 50er-Türen, Rest zugeschnitten
+    const pieces = [];
+    let rest = Dc;
+    while (rest > P.doorW[50] + 5 + 40) { pieces.push({ w: P.doorW[50], full: true, nom: 50 }); rest -= P.doorW[50] + 5; }
+    if (rest <= P.doorW[50] + 0.5) pieces.push({ w: rest, full: Math.abs(rest - P.doorW[50]) < 0.5, nom: rest <= P.doorW[25] ? 25 : 50 });
+    else { pieces.push({ w: P.doorW[50], full: true, nom: 50 }); }
+    let x = 0;   // Abstand von der Frontebene nach hinten
+    for (const pc of pieces) {
+      const xa = side === 'left' ? g + Dc - x - pc.w : W - g - Dc + x;
+      add(sc, [xa, yEnd, d.doorBot], [xa + pc.w, yEnd + M.doorT, d.doorTop], { views: ['back', 'front', side], mat: 'endclad', color: style.color, profile: pc.full ? prof : null, elemId: id, cut: pc.full ? null : { name: `${label}: Zuschnitt aus PAX-Tür ${pc.nom}`, t: M.doorT } });
+      sc.buy.push({ group: 'Fronten', name: pc.full ? `${style.name} Tür 50×${d.sizeKey} cm (Abschlusswange, ganz)` : `${style.name} Tür ${pc.nom}×${d.sizeKey} cm – auf ${Math.round(pc.w)} mm Breite zuschneiden (Abschlusswange, Kante nachbearbeiten)`, art: style.art[`${pc.nom}x${d.sizeKey}`] || '–', qty: 1 });
+      x += pc.w + 5;
+    }
+    if (d.topMode === 'crown') {
+      const xa = side === 'left' ? g : W - g - Dc;
+      add(sc, [xa, yEnd, d.Htot], [xa + Dc + M.crownT - M.doorT, yEnd + M.crownT, d.avail], { views: ['back', 'front', side], mat: 'crown', color: style.color, elemId: id, cut: { name: 'Zierleiste seitlich (Abschluss)', t: M.crownT } });
+    }
+    const zoneEnd = (side === 'left' ? s.room.left : s.room.right) - g;
+    if (yEnd + M.doorT > zoneEnd + 0.5) sc.warnings.push({ m: `${label}: ragt ${Math.round(yEnd + M.doorT - zoneEnd)} mm über die Schrankzone (Sicherheitsabstand)`, id });
+    sc.elements.push({ id, kind: 'endclad', label, view: side, u0: side === 'left' ? s.room.depth - yEnd - M.doorT : yEnd, u1: side === 'left' ? s.room.depth - yEnd : yEnd + M.doorT, run: side, D: Dc, pieces: pieces.map(p => Math.round(p.w)) });
+    if (prof.type !== 'flat' && pieces.some(p => !p.full)) sc.warnings.push({ m: `${label}: Zuschnitt einer profilierten Tür (${style.name}) – das Profil wird angeschnitten`, id });
+  }
+}
+function add(sc, min, max, o) { sc.boxes.push({ min, max, ...o }); }
 
 // Schwenkweg des Klappbetts gegen alle festen Bauteile prüfen (Punkte der Bettteile, 0–90°)
 function sweepCheck(sc) {

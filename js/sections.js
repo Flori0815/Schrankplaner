@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=10';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=11';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -15,13 +15,14 @@ export const CAT = {
   bedframe: { n: 'Bettrahmen (Zargen)', c: '#0d9488' },
   bedfront: { n: 'Bett-Bodenplatte', c: '#0284c7' },
   clad:     { n: 'Bettfront (PAX-Tür)', c: '#64748b' },
+  endclad:  { n: 'Abschlusswange (PAX-Tür, Zuschnitt)', c: '#0891b2' },
   batten:   { n: 'Auflageleiste', c: '#7c2d12' },
   steel:    { n: 'Stahlachse (Rundstahl)', c: '#111827' },
   rost:     { n: 'Lattenrost', c: '#a16207' },
   mattress: { n: 'Matratze', c: '#e2e8f0' },
   other:    { n: 'Sonstiges', c: '#d6d3d1' },
 };
-const ORDER = ['frame', 'side', 'bottom', 'top', 'shelf', 'bedfront', 'bedframe', 'batten', 'rost', 'mattress', 'item', 'back', 'filler', 'crown', 'clad', 'door', 'steel', 'other'];
+const ORDER = ['frame', 'side', 'bottom', 'top', 'shelf', 'bedfront', 'bedframe', 'batten', 'rost', 'mattress', 'item', 'back', 'filler', 'crown', 'clad', 'endclad', 'door', 'steel', 'other'];
 
 export function catOf(b) {
   if (b.isDoor) return 'door';
@@ -31,6 +32,7 @@ export function catOf(b) {
     case 'rost': return 'rost';
     case 'mattress': return 'mattress';
     case 'clad': return 'clad';
+    case 'endclad': return 'endclad';
     case 'bedfront': return 'bedfront';
     case 'crown': return 'crown';
     case 'filler': return 'filler';

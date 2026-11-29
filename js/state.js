@@ -56,16 +56,16 @@ export function defaultState() {
       open: 525,               // Öffnung L-Eck (wie PAX Eckanbauelement 52,5)
       blindOpen: 500,          // Öffnung Blindeck-Korpus (Altwert)
       blindOpenL: 500, blindOpenR: 500,  // Öffnung Blindeck je Seite (500 = 1 PAX-Tür)
-      filler: 0,               // Passleiste Ecke (0 = Flanke direkt an den Korpus geschraubt)
+      filler: 30,              // Passleiste Ecke (0 = Flanke direkt an den Korpus geschraubt)
       shelves: 4,              // Böden im Eckkorpus
     },
     runs: {
-      left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, sections: [] },
+      left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, endCladding: true, sections: [] },
       back:  { depth: 580, align: 'start', autoFiller: true, sections: [
         { id: uid(), type: 'pax', size: 100, doors: true, hinge: 'L', preset: 'shirts' },
         { id: uid(), type: 'pax', size: 50, doors: true, hinge: 'R', preset: 'shelves' },
       ] },
-      right: { depth: 580, align: 'start', autoFiller: false, sections: [
+      right: { depth: 580, align: 'start', autoFiller: false, endCladding: true, sections: [
         { id: uid(), type: 'bed' },
       ] },
     },
