@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=42';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=43';
 
 const r = v => Math.round(v);
 
@@ -32,13 +32,54 @@ export function cutList(sc) {
 export function priceKey(row) { return row.key || (row.art && row.art !== '–' && row.art !== '' ? `art:${row.art}` : `name:${row.name}`); }
 
 export function shopList(sc, s, fplan, splan) {
+  // Gleiche Artikel zusammenfassen: nach Artikelnummer, sonst nach Produktname (Verwendung → Aufschlüsselung)
   const map = new Map();
   let mainDoors = 0, single = 0;
+  const style = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w, sk = sc.d.sizeKey;
+  const validArt = a => a && !['–', '-', 'nicht verfügbar'].includes(String(a).trim());
+  const isDoorRow = b => b.door || /^Bettfront/.test(b.name) || (b.group === 'Fronten' && /Tür \d+×\d+/.test(b.name));
+  const usageOf = b => {
+    const n = b.name;
+    if (/^Bettfront/.test(n)) return 'Bettfront';
+    if (/Abschlusswange/.test(n)) return 'Abschlusswange';
+    if (/für Zuschnitt/.test(n)) return 'Zuschnitt Zierleiste/Wange';
+    if (/kürzen/.test(n)) return 'Aufsatzfront (gekürzt)';
+    if (isDoorRow(b)) return 'Schranktür';
+    const m = n.match(/\(([^)]*)\)\s*$/); return m ? m[1] : (b.group === 'KOMPLEMENT Inneneinrichtung' ? '' : '');
+  };
+  // Produkte ohne Artikelnummer, die mehrfach mit unterschiedlicher Verwendung vorkommen
+  const SAME = [[/^Bodenträger Ø5 mm/, 'Bodenträger Ø5 mm']];
+  const addRow = b => {
+    let key, name = b.name, group = b.group;
+    const door = isDoorRow(b);
+    if (validArt(b.art)) {
+      key = 'art:' + b.art;
+      if (door) { const m = name.match(/(\d+)×(\d+) cm/) || name.match(/(\d+)×(\d+)/); name = m ? `${style.name} Tür ${m[1]}×${m[2]} cm` : name.replace(/^Bettfront: /, ''); group = 'Fronten'; }
+    } else {
+      const same = SAME.find(([re]) => re.test(name));
+      if (same) { key = 'name:' + same[1]; name = same[1]; }
+      else key = `${b.group}|${b.name}|${b.art}`;
+    }
+    const u = usageOf(b);
+    let e = map.get(key);
+    if (!e) { e = { ...b, name, group, qty: 0, uses: {} }; if (door) e.door = true; map.set(key, e); }
+    e.qty += b.qty;
+    if (b.cutDoor) e.cutDoor = (e.cutDoor || 0) + b.qty;
+    if (u) e.uses[u] = (e.uses[u] || 0) + b.qty;
+  };
   for (const b of sc.buy) {
     if (b.hinge) { if (b.main) mainDoors += b.qty; else single += b.qty; continue; }
-    const key = `${b.group}|${b.name}|${b.art}`;
-    const e = map.get(key);
-    if (e) e.qty += b.qty; else map.set(key, { ...b });
+    addRow(b);
+  }
+  // Türen für Zuschnitt (Zierleiste, Wangen-Reststücke) aus dem Schnittplan
+  if (fplan) for (const nom of [50, 25]) {
+    const n = fplan.stocks.filter(x => x.nom === nom).length;
+    if (n) addRow({ group: 'Fronten', name: `${style.name} Tür ${nom}×${sk} cm – für Zuschnitt (Zierleiste/Wange, siehe Schnittplan)`, art: style.art[`${nom}x${sk}`] || '–', qty: n, door: true, cutDoor: true });
+  }
+  for (const e of map.values()) {
+    const us = Object.entries(e.uses);
+    if (us.length > 1 || (us.length === 1 && e.door)) e.note = 'davon ' + us.map(([k, q]) => `${q} × ${k}`).join(' · ');
+    delete e.uses;
   }
   const H = HINGES[s.concept];
   const rows = [...map.values()];
@@ -55,19 +96,13 @@ export function shopList(sc, s, fplan, splan) {
   rows.push({ group: 'Beschläge', name: 'Korpusverbinder / Konfirmat 7×50 (4 je Verbindung)', art: '', qty: Math.ceil(corp * 16 + 16) });
   rows.push({ group: 'Beschläge', name: 'Kippschutz / Wandwinkel + Dübel', art: '', qty: Math.ceil(corp * 2 + 4) });
   rows.push({ group: 'Beschläge', name: MISC.caps.name, art: MISC.caps.art, qty: Math.max(1, Math.ceil(holes / 100)) });
-  // Türen für Zuschnitt (Zierleiste, Wangen-Reststücke) aus dem Schnittplan
-  const style = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w, sk = sc.d.sizeKey;
-  if (fplan) for (const nom of [50, 25]) {
-    const n = fplan.stocks.filter(x => x.nom === nom).length;
-    if (n) rows.push({ group: 'Fronten', name: `${style.name} Tür ${nom}×${sk} cm – für Zuschnitt (Zierleiste/Wange, siehe Schnittplan)`, art: style.art[`${nom}x${sk}`] || '–', qty: n, door: true, cutDoor: true });
-  }
   // Platten aus dem Plattenschnittplan
   if (splan) for (const g of splan) rows.push({ group: 'Platten', name: `${g.mat} ${g.t} mm, ${g.SW}×${g.SH} mm`, art: '', qty: g.sheets.length, key: g.mat === 'Multiplex Birke' ? `sheet:${g.t}:${g.SW}x${g.SH}` : `sheet:${g.mat}:${g.t}:${g.SW}x${g.SH}` });
   // Preise
   const P = s.prices || {}, items = P.items || {};
   for (const row of rows) {
     const isDoor = row.door || (row.group === 'Fronten' && /Tür/.test(row.name)) || /^Bettfront/.test(row.name);
-    if (isDoor) { row.unit = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
+    if (isDoor) { row.unit = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor && row.cutDoor === row.qty ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
     else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontpreis enthalten'; row.fixed = true; }
     else {
       const k = priceKey(row); row.pkey = k;
