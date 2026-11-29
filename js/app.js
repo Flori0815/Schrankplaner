@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=14';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=14';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=14';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=14';
-import { renderSection, sectionRange } from './sections.js?v=14';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=14';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=14';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=15';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=15';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=15';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=15';
+import { renderSection, sectionRange } from './sections.js?v=15';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=15';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=15';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -63,7 +63,7 @@ function renderSide() {
       <div class="info">Verfügbar ${r0(dm.len)} · belegt ${r0(dm.total)} · <b class="${dm.free < 0 ? 'warn' : ''}">Rest ${r0(dm.free)} mm</b></div>
       ${Math.abs(dm.free) > 0.5 ? restButtons(k, dm.free) : ''}`;
     run.sections.forEach((sec, i) => {
-      h += `<div class="sec ${sel === sec.id ? 'sel' : ''}" data-act="select" data-id="${sec.id}"><span>${i + 1}. ${esc(sectionLabel(S, sec))}${(sc.elements.find(x => x.id === sec.id) || {}).noDoorReason && sec.doors ? ' <small class="warn" title="Breite nicht im Türraster 250/500">ohne Tür</small>' : ''} ${sec.type === 'custom' || sec.type === 'filler' ? `<input class="w" type="number" data-path="runs.${k}.sections.${i}.outer" data-outer="1" value="${r0(sectionWidth(S, sec))}" title="Außenbreite">` : `<small class="info">${r0(sectionWidth(S, sec))}</small>`}</span>
+      h += `<div class="sec ${sel === sec.id ? 'sel' : ''}" data-act="select" data-id="${sec.id}"><span>${+sec.gap > 0 ? `<small class="info">↔${r0(sec.gap)}</small> ` : ''}${i + 1}. ${esc(sectionLabel(S, sec))}${(sc.elements.find(x => x.id === sec.id) || {}).noDoorReason && sec.doors ? ' <small class="warn" title="Breite nicht im Türraster 250/500">ohne Tür</small>' : ''} ${sec.type === 'custom' || sec.type === 'filler' ? `<input class="w" type="number" data-path="runs.${k}.sections.${i}.outer" data-outer="1" value="${r0(sectionWidth(S, sec))}" title="Außenbreite">` : `<small class="info">${r0(sectionWidth(S, sec))}</small>`}</span>
         <button class="mini" data-act="up" data-id="${sec.id}">↑</button><button class="mini" data-act="down" data-id="${sec.id}">↓</button><button class="mini" data-act="del" data-id="${sec.id}">✕</button></div>`;
     });
     h += `<div class="addrow">${[50, 75, 100].map(z => `<button class="mini" data-act="add" data-run="${k}" data-type="pax" data-size="${z}">+${z}</button>`).join('')}
@@ -72,8 +72,7 @@ function renderSide() {
   }
   h += `</details>
   <details><summary>Ecken</summary>
-    ${selF('Ecke links', 'corners.left', cornerOpts)}${selF('Ecke rechts', 'corners.right', cornerOpts)}
-    ${num('Öffnung L-Eck', 'corners.open')}${num('Öffnung Blindeck links', 'corners.blindOpenL')}${num('Öffnung Blindeck rechts', 'corners.blindOpenR')}${num('Eck-Passleiste (Blindeck)', 'corners.filler')}${cornerClearInfo()}${num('Böden im Eckkorpus', 'corners.shelves')}</details>
+    ${['left', 'right'].map(sd => cornerFields(sd)).join('')}${cornerClearInfo()}</details>
   <details><summary>Klappbett</summary>${bedFields()}</details>
   <details><summary>Material & Konstruktion</summary>
     ${num('Multiplex Korpus', 'mat.t')}${num('Rückwand', 'mat.backT')}${num('Nuttiefe', 'mat.grooveDepth')}${num('Nut ab Hinterkante', 'mat.grooveInset')}
@@ -92,6 +91,19 @@ function renderSide() {
   side.innerHTML = h;
   side.querySelectorAll('details').forEach((x, i) => { if (keepOpen.length) x.open = keepOpen[i] ?? x.open; });
   side.scrollTop = st;
+}
+
+function cornerFields(sd) {
+  const K = sd === 'left' ? 'L' : 'R', ty = S.corners[sd];
+  const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
+  let h = `<div class="run"><h4>Ecke ${sd === 'left' ? 'links' : 'rechts'}</h4>${selF('Variante', `corners.${sd}`, cornerOpts)}`;
+  if (ty === 'L') h += num('Öffnung L-Eck (Tür + Fugen)', `corners.open${K}`);
+  else {
+    h += num('Passleiste: Abstand Flanke ↔ Front Hauptwand', `corners.filler${K}`);
+    if (ty !== 'none') h += num('Öffnung Blindeck', `corners.blindOpen${K}`);
+  }
+  if (ty !== 'none') h += num('Böden im Eckkorpus', `corners.shelves${K}`);
+  return h + '</div>';
 }
 
 function cornerClearInfo() {
@@ -117,7 +129,7 @@ function bedFields() {
   const el = sc.elements.find(e => e.kind === 'bed');
   const bd = bedDims(S);
   return `${selF('Bettfront', 'bed.cladding', [['pax', 'PAX-Türen (50/25) in der Höhe gekürzt'], ['none', 'ohne Verkleidung']])}
-    ${num('Spalt Front – Schrankseite', 'bed.sideGap', 0.5)}${chk('Seiten bis zur Frontebene vorziehen', 'bed.sideFlush')}
+    ${num('Spalt Front – Schrankseite', 'bed.sideGap', 0.5)}${chk('Seite zur Ecke bis Frontebene vorziehen', 'bed.flushCorner')}${chk('Seite am freien Ende bis Frontebene vorziehen', 'bed.flushEnd')}
     ${selF('Tiefe Bettzeile', 'bed.depthMode', [['min', `minimal für Bett (${bedMinDepth(S)} mm)`], ['run', 'frei (Zeilentiefe)']])}${num('Matratze Breite', 'bed.matW')}${num('Matratze Länge', 'bed.matL')}${num('Matratze Höhe', 'bed.matH')}${num('Luft um Matratze', 'bed.clear')}
     ${selF('Lattenrost', 'bed.rost', [['2x80', '2 × 80×200 (mit Mittelauflage)'], ['1x160', '1 × 160×200']])}
     ${num('Lattenrost Höhe', 'bed.rostH')}${num('Luftspalt unter Rost', 'bed.airGap')}
@@ -145,8 +157,7 @@ function renderInspector() {
   h += ws.map(w => `<div class="warn">⚠ ${esc(w.m)}</div>`).join('');
   if (el.kind === 'cornerL' || el.kind === 'cornerBlind' || el.kind === 'cornerNone') {
     const sd = el.id.endsWith('left') ? 'left' : 'right';
-    h += selF('Eckvariante', `corners.${sd}`, [['L', 'L-Eck'], ['blindBack', 'Blindeck – Hauptwand durch'], ['blindFlank', 'Blindeck – Flanke durch'], ['none', 'Stoß']]);
-    h += num('Böden', 'corners.shelves') + num('Öffnung L-Eck', 'corners.open') + num('Öffnung Blindeck', sd === 'left' ? 'corners.blindOpenL' : 'corners.blindOpenR') + `<div class="info">Öffnung ab 1000 mm: 2 Türen. Was nicht durch Türen belegt ist, deckt die Eckblende in Frontfarbe ab.</div>`;
+    h += cornerFields(sd).replace(/<div class="run"><h4>[^<]*<\/h4>/, '').replace(/<\/div>$/, '') + `<div class="info">Öffnung ab 1000 mm: 2 Türen. Was nicht durch Türen belegt ist, deckt die Eckblende in Frontfarbe ab.</div>`;
     h += `<div class="info">Eckkorpusse erhalten Eigenbau-Böden auf Bodenträgern. Die Türen sind PAX-Türen 50 cm an den Außenseiten angeschlagen.</div>`;
   } else if (el.kind === 'endclad') {
     const k = el.run;
@@ -157,6 +168,8 @@ function renderInspector() {
     h += `<div class="info">Automatische Passblende für den Rest der Zeile. Über „Ausrichtung“ links verschieben oder Korpus ergänzen.</div>`;
   } else if (f) {
     const sec = f.sec, p = `runs.${f.run}.sections.${f.i}`;
+    if (sec.gap === undefined) sec.gap = 0;
+    h += num(f.i === 0 ? 'Abstand zur Ecke / zum Zeilenanfang' : 'Abstand zum vorigen Element', `${p}.gap`, 1, 'min="0"');
     if (sec.type === 'filler') h += num('Breite', `${p}.w`);
     if (sec.type === 'bed') h += `<div class="info">Klappbett-Parameter links unter „Klappbett“.</div>${bedFields()}`;
     if (sec.type === 'pax' || sec.type === 'custom') {
@@ -459,7 +472,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=14').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=15').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

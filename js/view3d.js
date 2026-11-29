@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=14';
-import { CAT, catOf } from './sections.js?v=14';
+import { MAT, profileParts } from './svg2d.js?v=15';
+import { CAT, catOf } from './sections.js?v=15';
 
 export class View3D {
   constructor(el, onPick) {
