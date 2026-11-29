@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=19';
-import { CAT, catOf } from './sections.js?v=19';
+import { MAT, profileParts } from './svg2d.js?v=20';
+import { CAT, catOf } from './sections.js?v=20';
 
 export class View3D {
   constructor(el, onPick) {
@@ -174,6 +174,7 @@ export class View3D {
   }
   setDoors(open) { this.doorTarget = open ? 1 : 0; }
   setBed(open) { this.bedTarget = open ? 1 : 0; }
+  setBedAngle(deg) { this.bedTarget = Math.max(0, Math.min(90, deg)) / 90; }
   applyAnim(force) {
     for (const p of this.doors) p.rotation.y = p.userData.sign * this.doorK * Math.PI * 0.55;
     for (const p of this.beds) { p.rotation.x = -(1 - this.bedK) * Math.PI / 2; p.userData.legs.visible = this.bedK > 0.97; }

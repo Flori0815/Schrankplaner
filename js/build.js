@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=19';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=20';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -241,7 +241,7 @@ export function buildScene(s) {
   const z = zoneState(s), g = +s.room.gap || 0;
   const sc = buildZone(z);
   const T = p => { p[0] += g; p[1] += g; };
-  for (const b of sc.boxes) { T(b.min); T(b.max); }
+  for (const b of sc.boxes) { T(b.min); T(b.max); if (b.corners) b.corners.forEach(T); }
   for (const dr of sc.doors) { T(dr.min); T(dr.max); dr.hinge = [dr.hinge[0] + g, dr.hinge[1] + g]; }
   for (const bed of sc.beds) bed.frame = { ...bed.frame, P0: [bed.frame.P0[0] + g, bed.frame.P0[1] + g] };
   const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
@@ -430,6 +430,7 @@ function roomChecks(s, sc) {
   for (const b of bedRects) if (rectHitsQuarter(b, G.door)) sc.warnings.push({ m: 'Zimmertür schlägt an das ausgeklappte Bett', id: b.id });
   // Schränke im Türschwenk
   for (const bx of sc.boxes) {
+    if (bx.noRender) continue;
     const r = { x0: bx.min[0], x1: bx.max[0], y0: bx.min[1], y1: bx.max[1] };
     if (bx.min[2] < s.room.door.height && rectHitsQuarter(r, G.door)) { sc.warnings.push({ m: 'Schrank ragt in den Schwenkbereich der Zimmertür', id: bx.elemId }); break; }
   }
@@ -703,39 +704,46 @@ function buildZone(s) {
     const yf1 = -c + b.frontT;                           // Innenseite Bodenplatte
     const yr = yf1 + bedAirGap(b) + (+b.raise || 0);     // UK Lattenrost (Platz für Mittelbalken)
     const ytop = yr + b.rostH + b.matH;                  // OK Matratze
-    const Z0 = rr + 3;                                   // Rahmen beginnt über der Achse
+    const Z0 = rr + 3;                                   // Rahmen beginnt frühestens über der Achse
+    // Bettkasten im eingeklappten Zustand nach oben verschieben (Fußende bündig mit Frontoberkante)
+    const Lf = bedDims(s).foL, zcTop = d.doorTop - za;
+    const shiftMax = Math.max(0, inner.z1 - 10 - za - (Z0 + Lf));
+    const shiftWant = b.shiftAuto !== false ? zcTop - (Z0 + Lf) : +b.frameShift || 0;
+    const shift = Math.max(0, Math.min(shiftMax, shiftWant));
+    if (b.shiftAuto === false && shiftWant > shiftMax + 0.5) warn(`Klappbett: Verschiebung auf ${Math.round(shiftMax)} mm begrenzt (Deckel)`, id);
+    const ZS = Z0 + shift;
     const parts = [];
     const P_ = (X0, X1, Y0, Y1, Za, Zb, mat, cutName, T, extra = {}) => parts.push({ X0, X1, Y0, Y1, Z0: Za, Z1: Zb, mat, cut: cutName ? cut(cutName, T) : null, ...extra });
     const hw = bd.foW / 2, ft = b.frameT, zH = b.frameH + (+b.raise || 0), L = bd.foL;
     if (-c + rr + 8 > 0 || yf1 > -rr - 8) warn('Klappbett: Achse liegt zu nah an der Bodenplatte – Achsabstand vergrößern', id);
-    P_(-hw, hw, -c, yf1, 0, Z0 + L, 'bedfront', 'Klappbett: Bodenplatte', b.frontT);
-    P_(-hw, -hw + ft, yf1, yf1 + zH, Z0, Z0 + L, 'mpx', 'Klappbett: Seitenzarge', ft);
-    P_(hw - ft, hw, yf1, yf1 + zH, Z0, Z0 + L, 'mpx', 'Klappbett: Seitenzarge', ft);
-    P_(-hw + ft, hw - ft, yf1, yf1 + zH, Z0, Z0 + ft, 'mpx', 'Klappbett: Kopfzarge', ft);
-    P_(-hw + ft, hw - ft, yf1, yf1 + zH, Z0 + L - ft, Z0 + L, 'mpx', 'Klappbett: Fußzarge', ft);
-    P_(-hw + ft, -hw + ft + 24, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
-    P_(hw - ft - 24, hw - ft, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
+    P_(-hw, hw, -c, yf1, 0, ZS + L, 'bedfront', 'Klappbett: Bodenplatte', b.frontT);
+    P_(-hw, -hw + ft, yf1, yf1 + zH, ZS, ZS + L, 'mpx', 'Klappbett: Seitenzarge', ft);
+    P_(hw - ft, hw, yf1, yf1 + zH, ZS, ZS + L, 'mpx', 'Klappbett: Seitenzarge', ft);
+    P_(-hw + ft, hw - ft, yf1, yf1 + zH, ZS, ZS + ft, 'mpx', 'Klappbett: Kopfzarge', ft);
+    P_(-hw + ft, hw - ft, yf1, yf1 + zH, ZS + L - ft, ZS + L, 'mpx', 'Klappbett: Fußzarge', ft);
+    P_(-hw + ft, -hw + ft + 24, yf1, yr, ZS + ft, ZS + L - ft, 'frame', null);
+    P_(hw - ft - 24, hw - ft, yf1, yr, ZS + ft, ZS + L - ft, 'frame', null);
     const iw = bd.fiW, x0 = -iw / 2;
     if (b.rost === '2x80') {
-      P_(-20, 20, yf1, yr, Z0 + ft, Z0 + L - ft, 'frame', null);
-      P_(x0 + 2, -2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
-      P_(2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+      P_(-20, 20, yf1, yr, ZS + ft, ZS + L - ft, 'frame', null);
+      P_(x0 + 2, -2, yr, yr + b.rostH, ZS + ft + 2, ZS + L - ft - 2, 'rost', null);
+      P_(2, -x0 - 2, yr, yr + b.rostH, ZS + ft + 2, ZS + L - ft - 2, 'rost', null);
     } else {
-      P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
+      P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, ZS + ft + 2, ZS + L - ft - 2, 'rost', null);
       if (b.midBeam !== false) {   // SKORVA-Mittelbalken unter dem Rost, liegt auf Kopf- und Fußzarge
         const lenB = L - 2 * ft;
-        P_(-SKORVA.w / 2, SKORVA.w / 2, yr - SKORVA.h, yr, Z0 + ft, Z0 + L - ft, 'steel', null);
+        P_(-SKORVA.w / 2, SKORVA.w / 2, yr - SKORVA.h, yr, ZS + ft, ZS + L - ft, 'steel', null);
         sc.buy.push({ group: 'Klappbett', name: `SKORVA Mittelbalken (IKEA), verstellbar ${SKORVA.min / 10}–${SKORVA.max / 10} cm, eingestellt ${Math.round(lenB)} mm`, art: '', qty: 1 });
         if (lenB < SKORVA.min || lenB > SKORVA.max) warn(`Klappbett: SKORVA passt nicht (${Math.round(lenB)} mm, möglich ${SKORVA.min}–${SKORVA.max})`, id);
         if (yr - yf1 < SKORVA.h - 0.5) warn('Klappbett: zu wenig Platz unter dem Lattenrost für den Mittelbalken', id);
       }
     }
-    P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, Z0 + ft + b.clear, Z0 + L - ft - b.clear, 'mattress', null);
+    P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, ZS + ft + b.clear, ZS + L - ft - b.clear, 'mattress', null);
     // Lagerböcke an den Seitenzargen (Gleitlagerbuchse auf der Achse)
     const blkT = Math.max(12, Math.min(b.frameT, bd.mechActual - 4));   // aus Rahmenplatte (keine Extra-Plattenstärke)
     for (const sg of [-1, 1]) {
       const xa = sg < 0 ? -hw - blkT : hw, xb = sg < 0 ? -hw : hw + blkT;
-      P_(xa, xb, yf1, rr + 30, -(rr + 12), Z0 + 90, 'mpx', 'Klappbett: Lagerbock (Buche/Multiplex, Buchse Ø' + b.rodD + ')', blkT);
+      P_(xa, xb, yf1, rr + 30, -(rr + 12), ZS + 90, 'mpx', 'Klappbett: Lagerbock (Buche/Multiplex, Buchse Ø' + b.rodD + ')', blkT);
     }
     // Fronten: PAX-Türen in Originalhöhe, am Bett befestigt
     let cladVol = 0;
@@ -755,13 +763,28 @@ function buildZone(s) {
     function uc() { return u0 + Wd / 2; }
     const ucv = uc();
     const legY0 = -za, legY1 = yc0;
-    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: Z0 + L - 60, foL: Z0 + L, label: el.label, rodR: rr });
-    for (const p of parts) boxR(fr, ucv + p.X0, ucv + p.X1, za + p.Z0, za + p.Z1, da - p.Y1, da - p.Y0, { mat: p.mat, color: p.color, profile: p.profile, elemId: id, cut: p.cut, bedPart: true });
+    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
+    // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
+    const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
+    for (const p of parts) {
+      if (p.cut) boxR(fr, ucv + p.X0, ucv + p.X1, za + p.Z0, za + p.Z1, da - p.Y1, da - p.Y0, { mat: p.mat, elemId: id, cut: p.cut, bedPart: true, noRender: true, views: [] });
+      const pts = [];
+      for (const X of [p.X0, p.X1]) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) {
+        const w = toW(fr, ucv + X, da - Y * ct + Z * st);
+        pts.push([w[0], w[1], za + Y * st + Z * ct]);
+      }
+      const mn = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), mx = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k])));
+      add(mn, mx, { views: [fr.key], mat: p.mat, color: p.color, profile: th ? null : p.profile, elemId: id, bedPart: true, corners: pts, bedView: fr.key, label: p.cut ? p.cut.name : null });
+    }
+    el.bed = el.bed || {};
+    el.bed.overhang = zcTop - (ZS + L);
+    el.bed.shift = shift; el.bed.shiftMax = shiftMax;
+    if (clad && el.bed.overhang > 50) warn(`Klappbett: Front steht am Fußende ${Math.round(el.bed.overhang)} mm frei über den Bettkasten – nicht als Tritt belasten`, id);
     sc.buy.push({ group: 'Holz', name: `Auflageleiste 24×${Math.round(yr - yf1)} mm, Länge ${Math.round(L - 2 * ft)} mm`, art: '', qty: b.rost === '2x80' ? 3 : 2 });
     // Prüfungen
     const freeD = da - inner.d0;
     if (ytop + 10 > freeD) warn(`Klappbett: eingeklappt ${Math.round(ytop + c)} mm tief ab Vorderkante, nur ${Math.round(D - inner.d0)} mm frei`, id);
-    if (za + Z0 + L + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(za + Z0 + L)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
+    if (za + ZS + L + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(za + ZS + L)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
     let maxR = 0;
     for (const p of parts) if (p.Y1 > 0) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) if (Y > 0) maxR = Math.max(maxR, Math.hypot(Y, Z));
     if (za + maxR + 3 > inner.z1) warn(`Klappbett: beim Schwenken steigt das Bett bis ${Math.round(za + maxR)} mm – stößt an den Deckel (${Math.round(inner.z1)})`, id);
@@ -773,7 +796,7 @@ function buildZone(s) {
     const nR = b.rost === '2x80' ? 2 : 1;
     const rodKg = Math.PI * rr * rr * rodL * 7.85e-6;
     const kg = vol * M.density + cladVol * 650 + b.matKg + nR * b.rostKg;
-    el.bed = { kg, rodKg, rodL, lieH: za + ytop, closedDepth: ytop + c, openReach: da + Z0 + L, height: za + Z0 + L, foW: bd.foW, foL: L, mech: bd.mechActual, axisZ: za, axisD: c, floorGap };
+    el.bed = { ...el.bed, kg, rodKg, rodL, lieH: za + ytop, closedDepth: ytop + c, openReach: da + ZS + L, height: za + ZS + L, foW: bd.foW, foL: L, mech: bd.mechActual, axisZ: za, axisD: c, floorGap };
     sc.buy.push({ group: 'Klappbett', name: `Rundstahl blank (massiv) Ø${b.rodD} mm, Länge ${Math.round(rodL)} mm (Achse, je 12 mm in Sacklöchern der Seitenwände) – ca. ${rodKg.toFixed(1)} kg`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });

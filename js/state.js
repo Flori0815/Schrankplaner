@@ -75,6 +75,8 @@ export function defaultState() {
       matW: 1600, matL: 2000, matH: 200, clear: 10,
       rost: '1x160',           // '1x160' (IKEA LURÖY + SKORVA-Mittelbalken) | '2x80'
       midBeam: true,           // Mittelbalken unter 160er-Rost
+      shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
+      frameShift: 0,           // manuelle Verschiebung nach oben (mm)
       rostH: 55, airGap: 12,
       frameT: 18, frameH: 180, frontT: 15,
       mechClear: 25,           // seitlicher Platz Zarge–Schrankseite (Lagerböcke)
@@ -92,7 +94,7 @@ export function defaultState() {
       widthGrid: 250,          // Bettschrankbreite auf dieses Raster aufrunden
       matKg: 28, rostKg: 9,
     },
-    view: { frontMode: 'doors', cutZ: 1000 },
+    view: { frontMode: 'doors', cutZ: 1000, bedAngle: 0 },
     cut: { kerf: 4, sheetW: 2500, sheetH: 1250, oakW: 2400, oakH: 600, rotate: true },   // Schnittplan (Eiche: Leimholzplatte)
     prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
   };
