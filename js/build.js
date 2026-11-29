@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=24';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=24';
+import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=26';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=26';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -808,11 +808,12 @@ function buildZone(s) {
     }
     const legY0 = -za, legY1 = yc0;
     // ---- Mechanik: Masse/Schwerpunkt, Gasdruckfedern, Handkraft ----
-    let mass = 0, my = 0, mz = 0;
+    let mass = 0, my = 0, mz = 0, mClad = 0;
     for (const p of parts) {
       const vol = (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / 1e9;
       const m = p.mat === 'mattress' ? +b.matKg : p.mat === 'rost' ? +b.rostKg : p.mat === 'steel' ? 4 : p.mat === 'clad' ? vol * 650 : p.mat === 'frame' ? vol * 500 : vol * M.density;
       mass += m; my += m * (p.Y0 + p.Y1) / 2; mz += m * (p.Z0 + p.Z1) / 2;
+      if (p.mat === 'clad') mClad += m;
     }
     const phys = { mass, Yc: my / mass, Zc: mz / mass, gripY: yc0, gripZ: (+b.gripH || 1800) - za, za };
     const gas = b.gas = b.gas || {};
@@ -824,17 +825,30 @@ function buildZone(s) {
       const res = optimize(phys, base, lim);
       if (res) Object.assign(gas, res.gas, { tuned: true });
     }
-    if (gas.tuned && gas.Ad !== undefined) { const sg0 = springGeometry(gas); gas.Lext = sg0.Lmax + 5; gas.stroke = sg0.stroke + 10; }
+    if (gas.tuned && gas.Ad !== undefined && !gas.fixed) { const sg0 = springGeometry(gas); gas.Lext = sg0.Lmax + 5; gas.stroke = sg0.stroke + 10; }
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
     const gasC = gas.n > 0 && gas.Lext ? gas : null;
     const crv = curve(phys, gasC, 3), now = evalBed(phys, gasC, th0);
     const gsp = gasC ? springGeometry(gasC) : null;
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
-    el.bed = { ...(el.bed || {}), phys, curve: crv, now, gas: gasC ? { ...gasC } : null, gasGeo: gsp, angle: th0 };
+    // Daten für die Auslegung mit vorgegebener Feder (Achse + Anlenkpunkte werden gesucht)
+    const cladP = parts.filter(p => p.mat === 'clad');
+    const optGeo = {
+      c0: c, za0: za, D, frontT: +b.frontT, doorT: M.doorT, mass, Yc: phys.Yc, Zc: phys.Zc, mClad, gripH: +b.gripH || 1800,
+      pts: parts.flatMap(p => [[p.Y0, p.Z0], [p.Y0, p.Z1], [p.Y1, p.Z0], [p.Y1, p.Z1]].map(([Y, Z]) => [Y, Z, p.mat === 'clad'])),
+      clad: cladP.length ? { Z0: Math.min(...cladP.map(p => p.Z0)), Z1: Math.max(...cladP.map(p => p.Z1)) } : { Z0: 0, Z1: 0 },
+      floorGap: 10, zTop: inner.z1 - 3, zCrown: d.Htot - 0.5,
+    };
+    const optLim = {
+      za: [rr + 20, Math.max(rr + 21, Math.min(600, inner.z1 - 10 - (ZS + L)))],
+      c: [+b.frontT + rr + 8, Math.max(+b.frontT + rr + 9, Math.min(150, D - inner.d0 - rr - 30))],
+      aD: [inner.d0 + 30, D - 15], aZ: [30, inner.z1 - 60], bY: [15, zH - 15], bZ: [Zlow + 15, ZS + L - 150],
+    };
+    el.bed = { ...(el.bed || {}), phys, curve: crv, now, gas: gasC ? { ...gasC } : null, gasGeo: gsp, angle: th0, optGeo, optLim };
     if (gasC) {
       const worst = Math.max(...crv.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand)));   // bei 90° liegt das Bett auf den Füßen
       if (worst > 150) warn(`Klappbett: Handkraft bis ${Math.round(worst / 9.81)} kg am Griff (${(+b.gripH || 1800) / 1000} m) – Gasfedern prüfen`, id);
-      if (gsp && (gsp.Lmax > gasC.Lext + 0.5 || gsp.Lmin < gasC.Lext - gasC.stroke - 0.5)) warn('Klappbett: Gasfeder-Hub passt nicht zu den Anlenkpunkten – neu auslegen', id);
+      if (gsp && (gsp.Lmax > gasC.Lext + 1 || gsp.Lmin < gasC.Lext - gasC.stroke - 1)) warn('Klappbett: Gasfeder-Hub passt nicht zu den Anlenkpunkten – neu auslegen', id);
       if (gasC.F > 2500) warn(`Klappbett: Gasfeder mit ${Math.round(gasC.F)} N ist sehr stark`, id);
     }
     if (crv[0].Fhand > 0) warn('Klappbett: eingeklappt kippt das Bett nach vorn – Federn zu stark', id);

@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=24';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=24';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=24';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=24';
-import { renderSection, sectionRange } from './sections.js?v=24';
-import { evalBed } from './bedphys.js?v=24';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=24';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=24';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=26';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=26';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=26';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=26';
+import { renderSection, sectionRange } from './sections.js?v=26';
+import { evalBed, optimizeFixed } from './bedphys.js?v=26';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=26';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=26';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -141,6 +141,28 @@ function forceChart(crv, ang) {
   t += `<polyline points="${pts}" class="ln"/><circle cx="${X(ang)}" cy="${Y(kg(evalNow(ang)))}" r="4" class="mk"/>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="fchart">${t}</svg>`;
 }
+// Auslegung mit vorgegebener Feder: zwei Durchgänge (der zweite mit exakten Werten des neuen Aufbaus)
+function gasFixOptimize() {
+  const sp = S.bed.gasSpec || {}, g0 = S.bed.gas || {};
+  const spec = { n: g0.n || 2, prog: g0.prog || 1.3, F: +sp.F, stroke: +sp.stroke, Lext: +sp.Lext };
+  let res = null;
+  for (let pass = 0; pass < 2; pass++) {
+    const e = bedEl(); if (!e || !e.bed || !e.bed.optGeo) return;
+    res = optimizeFixed(e.bed.optGeo, spec, e.bed.optLim, res ? res.v : null);
+    const v = res.v, g = res.gas;
+    S.bed.axisAuto = false; S.bed.pivotH = Math.floor(v.za); S.bed.axisInset = Math.round(v.c);
+    S.bed.gas = { n: spec.n, prog: spec.prog, F: spec.F, stroke: spec.stroke, Lext: spec.Lext,
+      Ad: Math.round(v.aD - (e.bed.optGeo.D - Math.round(v.c))), Az: Math.round(v.aZ - Math.floor(v.za)),
+      BY: Math.round(-Math.round(v.c) + e.bed.optGeo.frontT + v.bY), BZ: Math.round(v.bZ), tuned: true, fixed: true };
+    normalize(S); sc = buildScene(S);
+  }
+  const e = bedEl(), worst = e ? Math.max(...e.bed.curve.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand))) / 9.81 : 0;
+  S.bed.gasOptOk = res.ok;
+  S.bed.gasOptMsg = res.ok
+    ? `Achse ${S.bed.pivotH} mm über Boden, ${S.bed.axisInset} mm hinter der Vorderkante · größte Handkraft ${worst.toFixed(1)} kg`
+    : `Keine Lösung ohne Verletzung gefunden (Boden, Deckel, Front oder Federweg). Beste gefundene Lage übernommen – Feder anders wählen (Hub/Länge).`;
+}
+
 function bedEl() { return sc.elements.find(e => e.kind === 'bed'); }
 function evalNow(deg) { const e = bedEl(); return e && e.bed && e.bed.phys ? evalBed(e.bed.phys, e.bed.gas, deg).Fhand : 0; }
 function gasFields() {
@@ -153,7 +175,11 @@ function gasFields() {
     ${g ? `${num('Kraft je Feder (N, ausgefahren)', 'bed.gas.F', 10)}${num('Progression (eingefahren/ausgefahren)', 'bed.gas.prog', 0.05)}
     ${num('Anlenkung Schrank: vor (+) / hinter (−) Achse', 'bed.gas.Ad', 5)}${num('Anlenkung Schrank: über Achse', 'bed.gas.Az', 5)}
     ${num('Anlenkung Bett: Y (zur Wand)', 'bed.gas.BY', 5)}${num('Anlenkung Bett: Z (entlang Bett)', 'bed.gas.BZ', 5)}` : ''}
-    <div class="addrow"><button class="mini pri" data-act="gasopt">Federn automatisch auslegen</button></div>
+    <div class="addrow"><button class="mini" data-act="gasopt">Federkraft + Anlenkung auslegen</button></div>
+    <b class="info">Vorgegebene Feder → Achse + Anlenkung suchen</b>
+    ${num('Kraft je Feder (N)', 'bed.gasSpec.F', 10)}${num('Hub (mm)', 'bed.gasSpec.stroke', 5)}${num('Ausfahrlänge (mm)', 'bed.gasSpec.Lext', 5)}
+    <div class="addrow"><button class="mini pri" data-act="gasfix">Achse + Anlenkung für diese Feder optimieren</button></div>
+    ${S.bed.gasOptMsg ? `<div class="${S.bed.gasOptOk ? 'info' : 'warn'}">${esc(S.bed.gasOptMsg)}</div>` : ''}
     ${forceChart(B.curve, ang)}
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
     <span>bei ${Math.round(ang)}°: Moment Gewicht</span><b>${now.Mg.toFixed(0)} Nm</b><span>Moment Federn</span><b>${now.Ms.toFixed(0)} Nm</b>
@@ -519,7 +545,8 @@ document.addEventListener('click', e => {
     case 'doors3d': doorsOpen = !doorsOpen; v3d && v3d.setDoors(doorsOpen); renderToolbar(); return;
     case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
-    case 'gasopt': S.bed.gas = { n: S.bed.gas ? S.bed.gas.n : 2, prog: S.bed.gas ? S.bed.gas.prog : 1.3 }; break;
+    case 'gasopt': S.bed.gas = { n: S.bed.gas ? S.bed.gas.n : 2, prog: S.bed.gas ? S.bed.gas.prog : 1.3 }; S.bed.gasOptMsg = ''; break;
+    case 'gasfix': gasFixOptimize(); break;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
     case 'hidedoors': if (v3d) { v3d.showDoors = !v3d.showDoors; v3d.update(S, sc, sel); } return;
     case 'csv': return downloadCSV(b.dataset.what);
@@ -573,7 +600,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=24').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=26').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
