@@ -1,9 +1,9 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=10';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=10';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=10';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=10';
-import { renderSection, sectionRange } from './sections.js?v=10';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=10';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=11';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=11';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=11';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=11';
+import { renderSection, sectionRange } from './sections.js?v=11';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=11';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -57,6 +57,7 @@ function renderSide() {
       ${run.fitGrid && k !== 'back' && run.sections.every(x => x.type !== 'bed') ? `${num('max. Tiefe', `runs.${k}.maxDepth`, 5)}<div class="f"><label>Tiefe</label><b>${run.depth} (Raster ${run.fitInfo ? run.fitInfo.grid : ''})</b></div>` : run.sections.some(x => x.type === 'bed') && S.bed.depthMode === 'min' ? `<div class="f"><label>Tiefe</label><b>${run.depth} (Bett-Minimum)</b></div>` : num('Tiefe (580 / 350 = PAX)', `runs.${k}.depth`, 5, 'list="depths"')}
       ${selF('Ausrichtung', `runs.${k}.align`, [['start', 'links bündig'], ['center', 'mittig'], ['end', 'rechts bündig']])}
       ${chk('Rest mit Passblende schließen', `runs.${k}.autoFiller`)}
+      ${k !== 'back' ? chk('Offene Seite mit Fronten verkleiden (Abschlusswange)', `runs.${k}.endCladding`) : ''}
       <div class="info">Verfügbar ${r0(dm.len)} · belegt ${r0(dm.total)} · <b class="${dm.free < 0 ? 'warn' : ''}">Rest ${r0(dm.free)} mm</b></div>
       ${Math.abs(dm.free) > 0.5 ? restButtons(k, dm.free) : ''}`;
     run.sections.forEach((sec, i) => {
@@ -145,6 +146,11 @@ function renderInspector() {
     h += selF('Eckvariante', `corners.${sd}`, [['L', 'L-Eck'], ['blindBack', 'Blindeck – Hauptwand durch'], ['blindFlank', 'Blindeck – Flanke durch'], ['none', 'Stoß']]);
     h += num('Böden', 'corners.shelves') + num('Öffnung L-Eck', 'corners.open') + num('Öffnung Blindeck', sd === 'left' ? 'corners.blindOpenL' : 'corners.blindOpenR') + `<div class="info">Öffnung ab 1000 mm: 2 Türen. Was nicht durch Türen belegt ist, deckt die Eckblende in Frontfarbe ab.</div>`;
     h += `<div class="info">Eckkorpusse erhalten Eigenbau-Böden auf Bodenträgern. Die Türen sind PAX-Türen 50 cm an den Außenseiten angeschlagen.</div>`;
+  } else if (el.kind === 'endclad') {
+    const k = el.run;
+    h += chk('Abschlusswange aktiv', `runs.${k}.endCladding`);
+    h += `<div class="kv"><span>Tiefe gesamt (bis Frontebene)</span><b>${r0(el.D)} mm</b><span>Stücke von vorn</span><b>${el.pieces.join(' + ')} mm</b></div>`;
+    h += `<div class="info">Vorn eine ganze PAX-Tür, hinten der Zuschnitt. Höhe wie die übrigen Türen, Fuge 5 mm. Von innen durch die Seitenwand verschrauben.</div>`;
   } else if (el.kind === 'autofill') {
     h += `<div class="info">Automatische Passblende für den Rest der Zeile. Über „Ausrichtung“ links verschieben oder Korpus ergänzen.</div>`;
   } else if (f) {
@@ -421,7 +427,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=10').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=11').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
