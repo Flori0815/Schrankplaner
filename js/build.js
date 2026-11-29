@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=11';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=12';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -250,9 +250,15 @@ function endCladding(s, sc) {
     if (!run.endCladding) continue;
     const carc = sc.boxes.filter(b => b.views.includes(side) && ['mpx', 'back', 'frame'].includes(b.mat) && !b.bedPart);
     if (!carc.length) continue;
-    const yEnd = Math.max(...carc.map(b => b.max[1]));
+    const yCarc = Math.max(...carc.map(b => b.max[1]));
+    // gleiche Fuge wie zwischen zwei Türen: Wange ggf. mit Distanzstreifen absetzen
+    const fronts = [...sc.doors.filter(f => f.view === side), ...sc.boxes.filter(f => f.mat === 'clad' && f.views.includes(side))].filter(f => f.max[1] <= yCarc + 0.1);
+    const edge = fronts.length ? Math.max(...fronts.map(f => f.max[1])) : -Infinity;
+    const joint = 5;                                   // Fuge wie zwischen zwei PAX-Türen
+    const shim = Math.max(0, joint - (yCarc - edge));
+    const yEnd = yCarc + shim;
     // Tiefe der Wange: vom Wandabstand bis zur Frontebene
-    const endB = carc.filter(b => b.max[1] >= yEnd - M.t - 1);   // nur die Endseitenwand
+    const endB = carc.filter(b => b.max[1] >= yCarc - M.t - 1);   // nur die Endseitenwand
     const front = side === 'left' ? Math.max(...endB.map(b => b.max[0])) : Math.min(...endB.map(b => b.min[0]));
     const Dc = (side === 'left' ? front - g : W - g - front) + M.doorT;
     const id = `endclad_${side}`, label = `Abschlusswange ${side === 'left' ? 'links (Tür)' : 'rechts (Bett)'}`;
@@ -273,9 +279,13 @@ function endCladding(s, sc) {
       const xa = side === 'left' ? g : W - g - Dc;
       add(sc, [xa, yEnd, d.Htot], [xa + Dc + M.crownT - M.doorT, yEnd + M.crownT, d.avail], { views: ['back', 'front', side], mat: 'crown', color: style.color, elemId: id, cut: { name: 'Zierleiste seitlich (Abschluss)', t: M.crownT } });
     }
+    if (shim > 0.05) {
+      add(sc, [side === 'left' ? g : W - g - Dc + M.doorT, yCarc, d.doorBot], [side === 'left' ? g + Dc - M.doorT : W - g, yEnd, d.doorTop], { views: [side], mat: 'frame', elemId: id });
+      sc.buy.push({ group: 'Beschläge', name: `Distanzstreifen ${shim.toFixed(1).replace('.', ',')} mm (z. B. Unterlegscheiben/Furnierstreifen) hinter ${label}`, art: '', qty: 4 });
+    }
     const zoneEnd = (side === 'left' ? s.room.left : s.room.right) - g;
     if (yEnd + M.doorT > zoneEnd + 0.5) sc.warnings.push({ m: `${label}: ragt ${Math.round(yEnd + M.doorT - zoneEnd)} mm über die Schrankzone (Sicherheitsabstand)`, id });
-    sc.elements.push({ id, kind: 'endclad', label, view: side, u0: side === 'left' ? s.room.depth - yEnd - M.doorT : yEnd, u1: side === 'left' ? s.room.depth - yEnd : yEnd + M.doorT, run: side, D: Dc, pieces: pieces.map(p => Math.round(p.w)) });
+    sc.elements.push({ id, kind: 'endclad', label, view: side, u0: side === 'left' ? s.room.depth - yEnd - M.doorT : yEnd, u1: side === 'left' ? s.room.depth - yEnd : yEnd + M.doorT, run: side, D: Dc, pieces: pieces.map(p => Math.round(p.w)), shim, joint: yEnd - edge });
     if (prof.type !== 'flat' && pieces.some(p => !p.full)) sc.warnings.push({ m: `${label}: Zuschnitt einer profilierten Tür (${style.name}) – das Profil wird angeschnitten`, id });
   }
 }

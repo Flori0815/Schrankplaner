@@ -1,4 +1,4 @@
-import { HINGES, MISC } from './catalog.js?v=11';
+import { HINGES, MISC } from './catalog.js?v=12';
 
 const r = v => Math.round(v);
 
