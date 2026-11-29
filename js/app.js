@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=41';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=41';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=41';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=41';
-import { renderSection, sectionRange } from './sections.js?v=41';
-import { liftEval } from './bedphys.js?v=41';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=41';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=41';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=42';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=42';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=42';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=42';
+import { renderSection, sectionRange } from './sections.js?v=42';
+import { liftEval } from './bedphys.js?v=42';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=42';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=42';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -53,28 +53,9 @@ function renderSide() {
     <span>${d.topMode === 'box' ? 'Aufsatz' : 'Zierleiste'}</span><b>${r0(d.Ht)} mm</b><span>Innenhöhe</span><b>${r0(d.intH)} mm</b></div>
     ${selF('Türmodell', 'doorStyle', Object.entries(DOOR_STYLES).map(([k, v]) => [k, `${v.name} (${PROFILES[v.profile]})`]))}
     ${selF('Türprofil', 'doorProfile', [['auto', 'wie Original-Modell'], ...Object.entries(PROFILES)])}</details>
-  <details open><summary>Zeilen & Korpusse</summary><datalist id="depths"><option value="580"><option value="350"></datalist>`;
-  for (const k of RUN_KEYS) {
-    const run = S.runs[k], dm = sc.dims[k];
-    h += `<div class="run"><h4>${RUN_NAMES[k]} <button class="mini" data-act="autofill" data-run="${k}" title="Mit PAX-Korpussen auffüllen">Auto</button></h4>
-      ${k !== 'back' && run.sections.every(x => x.type !== 'bed') ? chk('Tiefe an Türraster Hauptwand anpassen', `runs.${k}.fitGrid`) : ''}
-      ${run.fitGrid && k !== 'back' && run.sections.every(x => x.type !== 'bed') ? `${num('max. Tiefe', `runs.${k}.maxDepth`, 5)}<div class="f"><label>Tiefe</label><b>${run.depth} (Raster ${run.fitInfo ? run.fitInfo.grid : ''})</b></div>` : run.sections.some(x => x.type === 'bed') && S.bed.depthMode === 'min' ? `<div class="f"><label>Tiefe</label><b>${run.depth} (Bett-Minimum)</b></div>` : num('Tiefe (580 / 350 = PAX)', `runs.${k}.depth`, 5, 'list="depths"')}
-      ${selF('Ausrichtung', `runs.${k}.align`, [['start', 'links bündig'], ['center', 'mittig'], ['end', 'rechts bündig']])}
-      ${chk('Rest mit Passblende schließen', `runs.${k}.autoFiller`)}
-      ${k !== 'back' ? chk('Offene Seite mit Fronten verkleiden (Abschlusswange)', `runs.${k}.endCladding`) : ''}
-      <div class="info">Verfügbar ${r0(dm.len)} · belegt ${r0(dm.total)} · <b class="${dm.free < 0 ? 'warn' : ''}">Rest ${r0(dm.free)} mm</b></div>
-      ${Math.abs(dm.free) > 0.5 ? restButtons(k, dm.free) : ''}`;
-    run.sections.forEach((sec, i) => {
-      h += `<div class="sec ${sel === sec.id ? 'sel' : ''}" data-act="select" data-id="${sec.id}"><span>${+sec.gap > 0 ? `<small class="info">↔${r0(sec.gap)}</small> ` : ''}${i + 1}. ${esc(sectionLabel(S, sec))}${(sc.elements.find(x => x.id === sec.id) || {}).noDoorReason && sec.doors ? ' <small class="warn" title="Breite nicht im Türraster 250/500">ohne Tür</small>' : ''} ${sec.type === 'custom' || sec.type === 'filler' ? `<input class="w" type="number" data-path="runs.${k}.sections.${i}.outer" data-outer="1" value="${r0(sectionWidth(S, sec))}" title="Außenbreite">` : `<small class="info">${r0(sectionWidth(S, sec))}</small>`}</span>
-        <button class="mini" data-act="up" data-id="${sec.id}">↑</button><button class="mini" data-act="down" data-id="${sec.id}">↓</button><button class="mini" data-act="del" data-id="${sec.id}">✕</button></div>`;
-    });
-    h += `<div class="addrow">${[50, 75, 100].map(z => `<button class="mini" data-act="add" data-run="${k}" data-type="pax" data-size="${z}">+${z}</button>`).join('')}
-      <button class="mini" data-act="add" data-run="${k}" data-type="custom">+Sonder</button><button class="mini" data-act="add" data-run="${k}" data-type="filler">+Blende</button>
-      ${S.runs[k].sections.some(x => x.type === 'bed') ? '' : `<button class="mini" data-act="add" data-run="${k}" data-type="bed">+Klappbett</button>`}</div></div>`;
-  }
+  <details open><summary>Aufteilung</summary>`;
+  h += layoutPanel();
   h += `</details>
-  <details><summary>Ecken</summary>
-    ${['left', 'right'].map(sd => cornerFields(sd)).join('')}${cornerClearInfo()}</details>
   <details><summary>Klappbett</summary>${bedFields()}</details>
   <details><summary>Material & Konstruktion</summary>
     ${num('Multiplex Korpus', 'mat.t')}${num('Rückwand', 'mat.backT')}${num('Nuttiefe', 'mat.grooveDepth')}${num('Nut ab Hinterkante', 'mat.grooveInset')}
@@ -93,6 +74,114 @@ function renderSide() {
   side.innerHTML = h;
   side.querySelectorAll('details').forEach((x, i) => { if (keepOpen.length) x.open = keepOpen[i] ?? x.open; });
   side.scrollTop = st;
+}
+
+// ---------------- Aufteilung: Wände als Ketten mit Breitenregeln ----------------
+// Regeln: 🔒 Standard · 📏 Sondermaß fest · ⇠ abgeleitet · ↔ füllt den Rest
+const RULE = { std: ['🔒', 'Standard', 'r-std'], fix: ['📏', 'Sondermaß fest', 'r-fix'], der: ['⇠', 'abgeleitet', 'r-der'], rest: ['↔', 'füllt den Rest', 'r-rest'], gap: ['·', 'Rest', 'r-gap'] };
+const CORNER_NAMES = { L: 'L-Eck', blindBack: 'Blindeck', dock: 'Flanke angestellt', blindFlank: 'Blindeck (Flanke)', none: 'Stoß' };
+
+function layoutGlieder(k) {
+  const run = S.runs[k], dm = sc.dims[k], g = +S.room.gap || 0, out = [];
+  const cornerEl = sd => sc.elements.find(e => e.id === `corner_${sd}` && e.view === 'back' && !e.alias);
+  const cornerGlied = (sd, w, where) => {
+    const ty = S.corners[sd], K = sd === 'left' ? 'L' : 'R', std = +S.corners['stdW' + K] || 0;
+    const nm = `Ecke ${sd === 'left' ? 'links' : 'rechts'} · ${CORNER_NAMES[ty] || ty}`;
+    if (ty === 'none') return { kind: 'corner', id: `corner_${sd}`, label: nm, w, rule: 'der', why: 'kein Eckkorpus' };
+    if (where === 'back' && ty === 'L') return { kind: 'corner', id: `corner_${sd}`, label: nm, w, rule: std > 0 ? 'std' : 'der', why: std > 0 ? `PAX ${std / 10}` : 'aus Tiefe Flanke + Öffnung', ctrl: 'cornerStd', sd };
+    if (where === 'back') return { kind: 'corner', id: `corner_${sd}`, label: nm, w, rule: 'der', why: ty === 'blindFlank' ? 'aus Tiefe Flanke + Abstand' : `aus Tiefe Flanke ${r0(S.runs[sd].depth)} + Abstand + Blindöffnung`, sd };
+    return { kind: 'corner', id: `corner_${sd}`, label: nm, w, rule: 'der', why: ty === 'L' ? 'aus Tiefe Hauptwand + Öffnung' : ty === 'blindFlank' ? 'aus Tiefe Hauptwand + Abstand + Blindöffnung' : 'aus Tiefe Hauptwand + Abstand', sd };
+  };
+  const secGlieder = () => run.sections.map((sec, i) => {
+    const w = sectionWidth(S, sec), base = { kind: 'sec', id: sec.id, sec, i, label: sectionLabel(S, sec), w, gap: +sec.gap || 0 };
+    if (sec.type === 'pax') return { ...base, label: `PAX ${sec.size}${sec.material === 'oak' ? ' Eiche' : ''}`, rule: 'std', why: `innen ${S.pax.innerW[sec.size]}` };
+    if (sec.type === 'custom') return { ...base, label: `Sonder${sec.material === 'oak' ? ' Eiche' : ''}${sec.doors ? '' : ' offen'}`, rule: sec.fill ? 'rest' : 'fix', why: `innen ${r0(sec.innerW)}` };
+    if (sec.type === 'filler') return { ...base, label: 'Passblende', rule: 'fix', why: '' };
+    if (sec.type === 'bed') return { ...base, label: 'Klappbett', rule: 'der', why: 'aus Matratze + Frontraster' };
+    return { ...base, rule: 'fix' };
+  });
+  const restG = (w, where) => ({ kind: 'rest', label: run.autoFiller ? 'Passblende (Rest)' : 'frei (Rest)', w, rule: 'gap', where });
+  if (k === 'back') {
+    const L = S.room.back - 2 * g, cl = cornerEl('left'), cr = cornerEl('right');
+    out.push(cornerGlied('left', cl ? cl.u1 - cl.u0 : dm.ua, 'back'));
+    if (dm.startFill > 0.5) out.push(restG(dm.startFill, 'start'));
+    out.push(...secGlieder());
+    if (dm.endFill > 0.5) out.push(restG(dm.endFill, 'end'));
+    out.push(cornerGlied('right', cr ? cr.u1 - cr.u0 : L - dm.ub, 'back'));
+  } else {
+    const L = (k === 'left' ? S.room.left : S.room.right) - 2 * g;
+    const cornerAtStart = k === 'right';
+    const corner = cornerGlied(k, cornerAtStart ? dm.ua : L - dm.ub, 'flank');
+    const freeEnd = { kind: 'end', label: k === 'left' ? 'bis Tür' : 'frei', w: 0, rule: 'der', why: '' };
+    if (cornerAtStart) out.push(corner);
+    if (dm.startFill > 0.5) out.push(restG(dm.startFill, 'start'));
+    out.push(...secGlieder());
+    if (dm.endFill > 0.5) out.push(restG(dm.endFill, 'end'));
+    if (!cornerAtStart) out.push(corner);
+  }
+  return out;
+}
+
+function gliedCtrl(k, gl) {
+  if (gl.kind === 'corner' && gl.ctrl === 'cornerStd') {
+    const K = gl.sd === 'left' ? 'L' : 'R';
+    return `<select data-path="corners.stdW${K}" title="Breitenregel Hauptwand-Schenkel">${[[1000, '🔒 PAX 100'], [750, '🔒 PAX 75'], [500, '🔒 PAX 50'], [0, '⇠ aus Flanke + Öffnung']].map(([v, t]) => `<option value="${v}" ${+S.corners['stdW' + K] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  }
+  if (gl.kind === 'sec') {
+    const p = `runs.${k}.sections.${gl.i}`, sec = gl.sec;
+    if (sec.type === 'pax') return `<select data-path="${p}.size">${[50, 75, 100].map(z => `<option value="${z}" ${sec.size === z ? 'selected' : ''}>🔒 PAX ${z}</option>`).join('')}</select>`;
+    if (sec.type === 'custom') return `<select data-path="${p}.fill">${[[0, '📏 fest'], [1, '↔ Rest']].map(([v, t]) => `<option value="${v}" ${(sec.fill ? 1 : 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` + (sec.fill ? '' : `<input class="w" type="number" data-path="${p}.outer" data-outer="1" value="${r0(gl.w)}" title="Außenbreite">`);
+    if (sec.type === 'filler') return `<input class="w" type="number" data-path="${p}.outer" data-outer="1" value="${r0(gl.w)}" title="Breite">`;
+  }
+  if (gl.kind === 'rest') return `<select data-path="runs.${k}.autoFiller">${[[1, 'Passblende'], [0, 'offen lassen']].map(([v, t]) => `<option value="${v}" ${(S.runs[k].autoFiller ? 1 : 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  return '';
+}
+
+function depthRow(k) {
+  const run = S.runs[k], hasBed = run.sections.some(x => x.type === 'bed');
+  const row = (sym, ctrl, why) => `<div class="glied"><span class="sym">${sym}</span><span class="gl">Tiefe <small>${esc(why)}</small></span><span class="gc">${ctrl}</span><b>${r0(run.depth)}</b></div>`;
+  if (k === 'back') return row('🔒', `<input class="w" type="number" step="5" data-path="runs.back.depth" value="${run.depth}" list="depths">`, 'fest');
+  if (hasBed) {
+    const ctrl = `<select data-path="bed.depthMode"><option value="min" ${S.bed.depthMode === 'min' ? 'selected' : ''}>⇠ aus Klappbett</option><option value="run" ${S.bed.depthMode !== 'min' ? 'selected' : ''}>🔒 fest</option></select>` + (S.bed.depthMode === 'min' ? '' : `<input class="w" type="number" step="5" data-path="runs.${k}.depth" value="${run.depth}">`);
+    return row(S.bed.depthMode === 'min' ? '⇠' : '🔒', ctrl, S.bed.depthMode === 'min' ? `so tief wie das Bett braucht (${bedMinDepth(S)})` : 'fest');
+  }
+  const K = k === 'left' ? 'L' : 'R', std = +S.corners['stdW' + K] || 0, isL = S.corners[k] === 'L';
+  const why = run.fitGrid ? (isL && std > 0 ? `aus Eck-Raster: ${std} − Öffnung ${+(S.corners['open' + K] || 525)}` : 'Hauptwand-Mitte ins 500er-Raster (max. ' + (run.maxDepth || 580) + ')') : 'fest';
+  const ctrl = `<select data-path="runs.${k}.fitGrid"><option value="1" ${run.fitGrid ? 'selected' : ''}>⇠ aus Raster</option><option value="0" ${run.fitGrid ? '' : 'selected'}>🔒 fest</option></select>` +
+    (run.fitGrid ? (isL && std > 0 ? '' : `<input class="w" type="number" step="5" data-path="runs.${k}.maxDepth" value="${run.maxDepth || 580}" title="max. Tiefe">`) : `<input class="w" type="number" step="5" data-path="runs.${k}.depth" value="${run.depth}" list="depths">`);
+  return row(run.fitGrid ? '⇠' : '🔒', ctrl, why);
+}
+
+function layoutPanel() {
+  let h = `<datalist id="depths"><option value="580"><option value="350"></datalist>
+    <div class="legend-rules">${['std', 'fix', 'der', 'rest'].map(r => `<span class="${RULE[r][2]}">${RULE[r][0]} ${RULE[r][1]}</span>`).join('')}</div>`;
+  for (const k of ['back', 'left', 'right']) {
+    const run = S.runs[k], dm = sc.dims[k], gl = layoutGlieder(k);
+    const tot = gl.reduce((a, x) => a + Math.max(0, x.w), 0) || 1;
+    const fills = run.sections.filter(x => x.type === 'custom' && x.fill).length;
+    h += `<div class="run"><h4>${RUN_NAMES[k]} <small class="info">Wand ${r0((k === 'back' ? S.room.back : k === 'left' ? S.room.left : S.room.right) - 2 * (+S.room.gap || 0))} = Σ Glieder</small> <button class="mini" data-act="autofill" data-run="${k}" title="Mit PAX-Korpussen auffüllen">Auto</button></h4>`;
+    // Balken
+    h += `<div class="chain">${gl.filter(x => x.w > 0.5).map(x => `<div class="${RULE[x.rule][2]}${x.id && x.id === sel ? ' on' : ''}" style="flex:${Math.max(x.w, tot * 0.06)}" ${x.id ? `data-act="select" data-id="${x.id}"` : ''} title="${esc(x.label)} – ${RULE[x.rule][1]}${x.why ? ': ' + esc(x.why) : ''} (${r0(x.w)} mm)"><span>${RULE[x.rule][0]}</span><b>${r0(x.w)}</b></div>`).join('')}</div>`;
+    // Glieder
+    for (const x of gl) {
+      if (x.kind === 'end') continue;
+      const btn = x.kind === 'sec' ? `<span class="gb"><button class="mini" data-act="up" data-id="${x.id}">↑</button><button class="mini" data-act="down" data-id="${x.id}">↓</button><button class="mini" data-act="del" data-id="${x.id}">✕</button></span>` : '<span class="gb"></span>';
+      h += `<div class="glied ${x.id && x.id === sel ? 'sel' : ''}" ${x.id ? `data-act="select" data-id="${x.id}"` : ''}><span class="sym ${RULE[x.rule][2]}">${RULE[x.rule][0]}</span>
+        <span class="gl">${x.gap ? `<small class="info">↔${r0(x.gap)}</small> ` : ''}${esc(x.label)}${x.why ? ` <small>${esc(x.why)}</small>` : ''}</span><span class="gc">${gliedCtrl(k, x)}</span><b>${r0(x.w)}</b>${btn}</div>`;
+    }
+    h += depthRow(k);
+    // Prüfung Ausgleich
+    if (fills > 1) h += `<div class="warn">Mehr als ein Element „füllt den Rest“ – der Rest wird aufgeteilt.</div>`;
+    else if (!fills && Math.abs(dm.free) > 0.5) h += `<div class="${dm.free < 0 ? 'warn' : 'info'}">${dm.free < 0 ? `${r0(-dm.free)} mm zu lang` : `Rest ${r0(dm.free)} mm`} – kein Element füllt den Rest. ${dm.free > 0 ? selF('Rest liegt', `runs.${k}.align`, [['start', 'am Ende'], ['center', 'beidseitig'], ['end', 'am Anfang']]) : ''}</div>${restButtons(k, dm.free)}`;
+    else if (fills === 1) h += `<div class="info">Ausgleich: ${esc(sectionLabel(S, run.sections.find(x => x.type === 'custom' && x.fill)))} nimmt den Rest auf.</div>`;
+    if (k !== 'back') h += chk('Offene Seite mit Fronten verkleiden (Abschlusswange)', `runs.${k}.endCladding`);
+    h += `<div class="addrow">${[50, 75, 100].map(z => `<button class="mini" data-act="add" data-run="${k}" data-type="pax" data-size="${z}">+${z}</button>`).join('')}
+      <button class="mini" data-act="add" data-run="${k}" data-type="custom">+Sonder</button><button class="mini" data-act="add" data-run="${k}" data-type="filler">+Blende</button>
+      ${run.sections.some(x => x.type === 'bed') ? '' : `<button class="mini" data-act="add" data-run="${k}" data-type="bed">+Klappbett</button>`}</div></div>`;
+  }
+  h += cornerClearInfo();
+  h += `<div class="note">Ecken (Variante, Öffnung, Abstand, Innenleben): Ecke im Balken anklicken → Einstellungen rechts.</div>`;
+  return h;
 }
 
 function cornerFields(sd) {
@@ -513,10 +602,10 @@ document.addEventListener('input', e => {
 
 document.addEventListener('click', e => {
   if (e.target.matches('input, select, option')) {
-    const row = e.target.closest('.sec[data-id]');
+    const row = e.target.closest('.sec[data-id], .glied[data-id]');
     if (row && sel !== row.dataset.id) {
       sel = row.dataset.id;
-      side.querySelectorAll('.sec').forEach(x => x.classList.toggle('sel', x === row));
+      side.querySelectorAll('.sec, .glied').forEach(x => x.classList.toggle('sel', x === row));
       renderInspector(); renderView();
     }
     return;
@@ -664,7 +753,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=41').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=42').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
