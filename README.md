@@ -17,6 +17,9 @@ Türen, Scharniere und KOMPLEMENT-Inneneinrichtung werden bei IKEA gekauft.
 - Raumskizze nach Aufmaß: Hauptwand, Raumtiefe, Zimmertür mit Schwenkbereich, Fenster, Schreibtische; 10 mm Sicherheitsabstand zu Wänden und Tür; Kollisionsprüfung Tür/Bett/Schreibtisch
 - Flankentiefe automatisch so reduziert, dass die Hauptwand ins Türraster passt
 - 2D-Schnitte (Quer-, Längs-, Horizontalschnitt) mit Bauteilfarben und Maßketten; Bauteilfarben auch in 3D
+- Zierleiste je Wand durchlaufend, aus PAX-Fronten geschnitten (Originalkante unten), Stöße auf Türfugen; Abschlusswangen an offenen Flankenenden
+- Schnittplan: optimierter Fronten-Zuschnitt (Stücke an Original-Längskanten) und Plattenzuschnitt (MaxRects) mit Darstellung
+- Einkaufsliste mit Preisen (Front inkl. Scharnier 50 €, übrige Preise eintragbar)
 - Bohrplan je Seitenwand mit Lochreihen, Scharnier-Montageplatten und Nut
 - Zuschnittliste, Einkaufsliste und Bohrplan als CSV
 - Speichern/Laden als JSON, automatische Speicherung im Browser

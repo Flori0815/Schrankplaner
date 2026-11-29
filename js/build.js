@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=12';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=13';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -233,7 +233,9 @@ export function buildScene(s) {
   const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
   for (const e of sc.elements) { e.u0 = conv(e.view, e.u0); e.u1 = conv(e.view, e.u1); }
   for (const bl of sc.blocked) { bl.u0 = conv(bl.view, bl.u0); bl.u1 = conv(bl.view, bl.u1); }
+  sc.frontDemands = sc.frontDemands || [];
   endCladding(s, sc);
+  crownStrips(s, sc);
   sweepCheck(sc);
   roomChecks(s, sc);
   return sc;
@@ -271,14 +273,13 @@ function endCladding(s, sc) {
     let x = 0;   // Abstand von der Frontebene nach hinten
     for (const pc of pieces) {
       const xa = side === 'left' ? g + Dc - x - pc.w : W - g - Dc + x;
-      add(sc, [xa, yEnd, d.doorBot], [xa + pc.w, yEnd + M.doorT, d.doorTop], { views: ['back', 'front', side], mat: 'endclad', color: style.color, profile: pc.full ? prof : null, elemId: id, cut: pc.full ? null : { name: `${label}: Zuschnitt aus PAX-Tür ${pc.nom}`, t: M.doorT } });
-      sc.buy.push({ group: 'Fronten', name: pc.full ? `${style.name} Tür 50×${d.sizeKey} cm (Abschlusswange, ganz)` : `${style.name} Tür ${pc.nom}×${d.sizeKey} cm – auf ${Math.round(pc.w)} mm Breite zuschneiden (Abschlusswange, Kante nachbearbeiten)`, art: style.art[`${pc.nom}x${d.sizeKey}`] || '–', qty: 1 });
+      add(sc, [xa, yEnd, d.doorBot], [xa + pc.w, yEnd + M.doorT, d.doorTop], { views: ['back', 'front', side], mat: 'endclad', color: style.color, profile: pc.full ? prof : null, elemId: id, frontCut: !pc.full });
+      if (pc.full) sc.buy.push({ group: 'Fronten', name: `${style.name} Tür 50×${d.sizeKey} cm (Abschlusswange, ganz)`, art: style.art[`50x${d.sizeKey}`] || '–', qty: 1, door: true });
+      else sc.frontDemands.push({ w: pc.w, L: d.doorH, label: `${label} (Zuschnitt)`, kind: 'wange' });
       x += pc.w + 5;
     }
-    if (d.topMode === 'crown') {
-      const xa = side === 'left' ? g : W - g - Dc;
-      add(sc, [xa, yEnd, d.Htot], [xa + Dc + M.crownT - M.doorT, yEnd + M.crownT, d.avail], { views: ['back', 'front', side], mat: 'crown', color: style.color, elemId: id, cut: { name: 'Zierleiste seitlich (Abschluss)', t: M.crownT } });
-    }
+    sc.endClad = sc.endClad || {};
+    sc.endClad[side] = { yOuter: yEnd + M.doorT, Dc };
     if (shim > 0.05) {
       add(sc, [side === 'left' ? g : W - g - Dc + M.doorT, yCarc, d.doorBot], [side === 'left' ? g + Dc - M.doorT : W - g, yEnd, d.doorTop], { views: [side], mat: 'frame', elemId: id });
       sc.buy.push({ group: 'Beschläge', name: `Distanzstreifen ${shim.toFixed(1).replace('.', ',')} mm (z. B. Unterlegscheiben/Furnierstreifen) hinter ${label}`, art: '', qty: 4 });
@@ -290,6 +291,61 @@ function endCladding(s, sc) {
   }
 }
 function add(sc, min, max, o) { sc.boxes.push({ min, max, ...o }); }
+
+// Zierleiste: je Wand eine durchlaufende Leiste in der Frontebene, aus PAX-Fronten geschnitten
+// (Originalkante unten). In den Ecken stößt die Flankenleiste an die Leiste der Hauptwand.
+function crownStrips(s, sc) {
+  const d = sc.d; if (d.topMode !== 'crown') return;
+  const M = s.mat, g = +s.room.gap || 0, W = s.room.back, T = M.doorT, Lmax = d.doorH;
+  const style = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
+  const Db = s.runs.back.depth, yB = g + Db;
+  const carc = side => sc.boxes.filter(b => b.views.includes(side) && ['mpx', 'back', 'frame'].includes(b.mat) && !b.bedPart);
+  const has = { left: carc('left').length > 0, right: carc('right').length > 0 };
+  const xL = has.left ? g + s.runs.left.depth : g, xR = has.right ? W - g - s.runs.right.depth : W - g;
+  const strips = [];
+  // Hauptwand: von Flankenfront zu Flankenfront
+  strips.push({ wall: 'back', a: xL, b: xR, mk: (u0, u1) => [[u0, yB, d.Htot], [u1, yB + T, d.avail]], views: ['back'], joints: frontJoints(sc, 'back', 'x') });
+  for (const side of ['left', 'right']) {
+    if (!has[side]) continue;
+    const C = carc(side);
+    const yEnd = sc.endClad && sc.endClad[side] ? sc.endClad[side].yOuter : Math.max(...C.map(b => b.max[1]));
+    const x0 = side === 'left' ? xL : xR - T;
+    strips.push({ wall: side, a: yB + T, b: yEnd, mk: (u0, u1) => [[x0, u0, d.Htot], [x0 + T, u1, d.avail]], views: [side], joints: frontJoints(sc, side, 'y') });
+    // seitliches Rückstück über der Abschlusswange
+    if (sc.endClad && sc.endClad[side]) {
+      const ec = sc.endClad[side], yo = ec.yOuter;
+      const xa = side === 'left' ? g : xR, xb = side === 'left' ? xL : W - g;
+      sc.boxes.push({ min: [xa, yo - T, d.Htot], max: [xb, yo, d.avail], views: ['back', 'front', side], mat: 'crown', color: style.color, elemId: `crown_${side}`, frontCut: true });
+      sc.frontDemands.push({ w: d.Ht, L: xb - xa, label: `Zierleiste ${side === 'left' ? 'links' : 'rechts'} seitlich`, kind: 'crown' });
+    }
+  }
+  for (const st of strips) {
+    const len = st.b - st.a; if (len < 1) continue;
+    // Stöße möglichst auf Türfugen legen
+    const cuts = [];
+    let start = st.a;
+    while (st.b - start > Lmax) {
+      const cand = st.joints.filter(j => j > start + 100 && j <= start + Lmax);
+      const j = cand.length ? Math.max(...cand) : start + Math.min(Lmax, (st.b - start) / Math.ceil((st.b - start) / Lmax));
+      cuts.push(j); start = j;
+    }
+    const pts = [st.a, ...cuts, st.b];
+    for (let i = 1; i < pts.length; i++) {
+      const [mn, mx] = st.mk(pts[i - 1], pts[i]);
+      sc.boxes.push({ min: mn, max: mx, views: st.views, mat: 'crown', color: style.color, elemId: `crown_${st.wall}`, frontCut: true });
+      sc.frontDemands.push({ w: d.Ht, L: pts[i] - pts[i - 1], label: `Zierleiste ${st.wall === 'back' ? 'Hauptwand' : st.wall === 'left' ? 'links' : 'rechts'} ${i}/${pts.length - 1}`, kind: 'crown' });
+    }
+  }
+}
+// Fugenmitten zwischen benachbarten Fronten einer Wand (für Leistenstöße)
+function frontJoints(sc, view, axis) {
+  const k = axis === 'x' ? 0 : 1;
+  const fr = [...sc.doors.filter(f => f.view === view && f.kind !== 'top'), ...sc.boxes.filter(b => (b.mat === 'clad' || b.mat === 'endclad') && b.views.includes(view))]
+    .map(f => [f.min[k], f.max[k]]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (let i = 1; i < fr.length; i++) { const gp = fr[i][0] - fr[i - 1][1]; if (gp > 0 && gp < 12) out.push((fr[i][0] + fr[i - 1][1]) / 2); }
+  return out;
+}
 
 // Schwenkweg des Klappbetts gegen alle festen Bauteile prüfen (Punkte der Bettteile, 0–90°)
 function sweepCheck(sc) {
@@ -489,10 +545,7 @@ function buildZone(s) {
         drillSide(elemId, `${label} Aufsatz`, 'L', D, zTop, Ht, sides.L, false);
         drillSide(elemId, `${label} Aufsatz`, 'R', D, zTop, Ht, sides.R, false);
       }
-    } else {
-      const a = toW(fr, u0, D), b = toW(fr, u0 + Wd, D + M.crownT);
-      add([Math.min(a[0], b[0]), Math.min(a[1], b[1]), zTop], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), d.avail], { views: [view || fr.key], mat: 'crown', color: style.color, elemId, cut: cut('Zierleiste (je Wand durchgehend fertigen)', M.crownT) });
-    }
+    }   // Zierleiste: wird je Wand durchgehend in crownStrips() erzeugt
   }
 
   // ---------- Läufe ----------
@@ -636,7 +689,7 @@ function buildZone(s) {
     } else P_(x0 + 2, -x0 - 2, yr, yr + b.rostH, Z0 + ft + 2, Z0 + L - ft - 2, 'rost', null);
     P_(x0 + b.clear, -x0 - b.clear, yr + b.rostH, ytop, Z0 + ft + b.clear, Z0 + L - ft - b.clear, 'mattress', null);
     // Lagerböcke an den Seitenzargen (Gleitlagerbuchse auf der Achse)
-    const blkT = Math.max(12, Math.min(22, bd.mechActual - 4));
+    const blkT = Math.max(12, Math.min(b.frameT, bd.mechActual - 4));   // aus Rahmenplatte (keine Extra-Plattenstärke)
     for (const sg of [-1, 1]) {
       const xa = sg < 0 ? -hw - blkT : hw, xb = sg < 0 ? -hw : hw + blkT;
       P_(xa, xb, yf1, rr + 30, -(rr + 12), Z0 + 90, 'mpx', 'Klappbett: Lagerbock (Buche/Multiplex, Buchse Ø' + b.rodD + ')', blkT);
@@ -748,10 +801,7 @@ function buildZone(s) {
       drillSide(id, `${nm} Seite Hauptwand`, side === 'left' ? 'R' : 'L', Db, d.plinth, H, hz, false);
       drillSide(id, `${nm} Seite Flanke`, side === 'left' ? 'L' : 'R', Df, d.plinth, H, hz, false);
       // Oberer Abschluss
-      if (d.topMode === 'crown') {
-        addPQ(Df, a, Db, Db + M.crownT, d.Htot, d.avail, ['back'], { mat: 'crown', color: style.color, cut: cut('Zierleiste (je Wand durchgehend fertigen)', M.crownT) });
-        addPQ(Df, Df + M.crownT, Db + M.crownT, b, d.Htot, d.avail, [fk], { mat: 'crown', color: style.color, cut: cut('Zierleiste (je Wand durchgehend fertigen)', M.crownT) });
-      } else if (d.topMode === 'box') {
+      if (d.topMode === 'box') {
         const Ht = d.Ht;
         addPQ(a - t, a, 0, Db, d.Htot, d.avail, ['back'], mpx('Aufsatz Seite'));
         addPQ(0, Df, b - t, b, d.Htot, d.avail, [fk], mpx('Aufsatz Seite'));
@@ -774,7 +824,6 @@ function buildZone(s) {
       if (C.filler > M.doorT + 0.5) {
         const ua = cornerU(s, otherRun, side, Dpass + M.doorT), ub = cornerU(s, otherRun, side, Dpass + C.filler);
         boxR(frO, Math.min(ua, ub), Math.max(ua, ub), 0, d.Htot - P.doorTopReveal, Dother, Dother + t, { mat: 'filler', color: style.color, elemId: id, cut: cut('Eck-Passleiste', t) });
-        if (d.topMode === 'crown') boxR(frO, Math.min(ua, ub), Math.max(ua, ub), d.Htot, d.avail, Dother, Dother + M.crownT, { mat: 'crown', color: style.color, elemId: id, cut: cut('Zierleiste (je Wand durchgehend fertigen)', M.crownT) });
       }
       // Gehen die Fronten der anderen Zeile direkt an der Ecke auf? (Front der durchlaufenden Zeile steht doorT vor)
       {
