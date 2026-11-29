@@ -57,3 +57,41 @@ export const BED_DEFAULT_SHOP = {
 export const MISC = {
   caps: { name: 'VARIERA Abdeckkappe weiß (100 St.)', art: '002.263.15' },
 };
+
+// Standardpreise (Stand 11/2026, vom Nutzer recherchiert). Zuordnung über Artikelnummer oder Text-Muster,
+// damit sie auch bei geänderten Maßen greifen. In der Einkaufsliste eingetragene Preise haben Vorrang.
+export const PRICE_DEFAULTS = [
+  // Platten
+  { re: /^Eiche massiv \(Leimholz\) 18 mm/, price: 95, src: 'Schätzung Fachhandel/Baumarkt (ca. 66 €/m²)' },
+  { re: /^Multiplex Birke 15 mm, 2500×1250/, price: 95, src: 'Schätzung SHZ-Nord Abholung (ca. 30 €/m²)' },
+  { re: /^Multiplex Birke 18 mm, 2500×1250/, price: 110, src: 'Schätzung SHZ-Nord Abholung (ca. 35 €/m²)' },
+  { re: /^Rückwand \(Multiplex\/HDF\) 6 mm, 2500×1250/, price: 55, src: 'Schätzung SHZ-Nord Birke 6,5 mm' },
+  { re: /^Rückwand Eiche furniert 6 mm, 2500×1250/, price: 85, src: 'Schätzung Holzfachhandel' },
+  // IKEA KOMPLEMENT (regulär)
+  { art: '302.568.91', price: 10, src: 'IKEA regulär' }, { art: '402.568.95', price: 7, src: 'IKEA regulär' }, { art: '902.568.93', price: 5, src: 'IKEA regulär' },
+  { art: '702.779.57', price: 15, src: 'IKEA regulär' }, { art: '902.779.61', price: 10, src: 'IKEA regulär' }, { art: '302.779.59', price: 5, src: 'IKEA regulär' },
+  { art: '002.263.15', price: 1.99, src: 'IKEA regulär' },
+  // Klappbett
+  { re: /^Fuß\/Gleiter am Fußende/, price: 2.5, src: 'Schätzung Möbelgleiter' },
+  { re: /^Gasdruckfedern-Paar/, price: 65, src: 'Schätzung Fachhandel (2× 1400–1600 N)' },
+  { re: /^Gleitlagerbuchse/, price: 4.5, src: 'Schätzung (igus/Sinterbronze)' },
+  { re: /^Lattenrost 160×200/, price: 85, src: 'Schätzung Rollrost' },
+  { re: /^Lattenrost 80×200/, price: 42.5, src: 'abgeleitet: halber Preis 160×200' },
+  { re: /^Matratze /, price: 220, src: 'Schätzung Kaltschaum/Taschenfederkern' },
+  { re: /^Matratzenhaltegurte/, price: 18, src: 'Schätzung' },
+  { re: /^Rundstahl blank/, price: 35, src: 'Online-Zuschnitt S235 (ca. 4,69 €/kg)' },
+  { re: /^Stellring/, price: 6.8, src: 'DIN 705 V2A' },
+  // Beschläge / Holz
+  { re: /^Bodenträger/, price: 0.2, src: 'Schätzung (100er-Pack 10–15 €)' },
+  { re: /^Distanzstreifen/, price: 1, src: 'Schätzung' },
+  { re: /^Kippschutz/, price: 1.5, src: 'Schätzung inkl. Dübel' },
+  { re: /^Korpusverbinder/, price: 0.1, src: '100er-Pack online' },
+  { re: /^Auflageleiste/, price: 4.5, src: 'Schätzung Leiste 2400 mm' },
+];
+export function defaultPrice(row) {
+  for (const p of PRICE_DEFAULTS) {
+    if (p.art && row.art === p.art) return p;
+    if (p.re && p.re.test(row.name)) return p;
+  }
+  return null;
+}
