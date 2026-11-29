@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=43';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=44';
 
 const r = v => Math.round(v);
 
@@ -31,6 +31,17 @@ export function cutList(sc) {
 }
 export function priceKey(row) { return row.key || (row.art && row.art !== '–' && row.art !== '' ? `art:${row.art}` : `name:${row.name}`); }
 
+// Aktion: x € je volle y € Einkaufswert der Aktionsartikel (PAX-Fronten, KOMPLEMENT)
+export function promoCalc(rows, s, today = new Date()) {
+  const pr = s.promo || {};
+  if (!pr.on) return null;
+  const eligible = rows.filter(r => r.promo && r.sum).reduce((a, r) => a + r.sum, 0);
+  const per = +pr.per || 100, off = +pr.off || 10;
+  const steps = Math.floor(eligible / per + 1e-9);
+  const d = today.toISOString().slice(0, 10);
+  return { eligible, discount: steps * off, toNext: (steps + 1) * per - eligible, nextOff: off, valid: (!pr.from || d >= pr.from) && (!pr.to || d <= pr.to), from: pr.from, to: pr.to, name: pr.name, per, off };
+}
+
 export function shopList(sc, s, fplan, splan) {
   // Gleiche Artikel zusammenfassen: nach Artikelnummer, sonst nach Produktname (Verwendung → Aufschlüsselung)
   const map = new Map();
@@ -50,11 +61,20 @@ export function shopList(sc, s, fplan, splan) {
   // Produkte ohne Artikelnummer, die mehrfach mit unterschiedlicher Verwendung vorkommen
   const SAME = [[/^Bodenträger Ø5 mm/, 'Bodenträger Ø5 mm']];
   const addRow = b => {
-    let key, name = b.name, group = b.group;
+    let key, name = b.name, group = b.group, art = b.art, needHinge = null;
     const door = isDoorRow(b);
-    if (validArt(b.art)) {
-      key = 'art:' + b.art;
-      if (door) { const m = name.match(/(\d+)×(\d+) cm/) || name.match(/(\d+)×(\d+)/); name = m ? `${style.name} Tür ${m[1]}×${m[2]} cm` : name.replace(/^Bettfront: /, ''); group = 'Fronten'; }
+    if (door) {
+      // Scharniere braucht nur die Schranktür; Bettfront, Wange, Zuschnitt, Aufsatz nicht
+      needHinge = usageOf(b) === 'Schranktür';
+      const m = name.match(/(\d+)×(\d+) cm/) || name.match(/(\d+)×(\d+)/);
+      const set = m && style.artSet && style.artSet[`${m[1]}x${m[2]}`];
+      if (set) art = needHinge ? set.hinge : set.bare;
+      name = m ? `${style.name} Tür ${m[1]}×${m[2]} cm${set ? (needHinge ? ' mit Scharnieren' : ' ohne Scharniere') : ''}` : name.replace(/^Bettfront: /, '');
+      group = 'Fronten';
+      if (!set) needHinge = null;   // ein Artikel für beides (Preis wie mit Scharnier)
+    }
+    if (validArt(art)) {
+      key = 'art:' + art;
     } else {
       const same = SAME.find(([re]) => re.test(name));
       if (same) { key = 'name:' + same[1]; name = same[1]; }
@@ -62,7 +82,7 @@ export function shopList(sc, s, fplan, splan) {
     }
     const u = usageOf(b);
     let e = map.get(key);
-    if (!e) { e = { ...b, name, group, qty: 0, uses: {} }; if (door) e.door = true; map.set(key, e); }
+    if (!e) { e = { ...b, name, group, art, qty: 0, uses: {} }; if (door) { e.door = true; e.needHinge = needHinge; } map.set(key, e); }
     e.qty += b.qty;
     if (b.cutDoor) e.cutDoor = (e.cutDoor || 0) + b.qty;
     if (u) e.uses[u] = (e.uses[u] || 0) + b.qty;
@@ -83,7 +103,9 @@ export function shopList(sc, s, fplan, splan) {
   }
   const H = HINGES[s.concept];
   const rows = [...map.values()];
-  if (mainDoors) rows.push({ group: 'Scharniere', name: H.name, art: H.art, qty: mainDoors, note: `1 Pack je Tür (${mainDoors * H.pack} Scharniere)` });
+  // Scharniere nur, wenn die Schranktüren nicht als Artikel „mit Scharnieren“ gekauft werden
+  const hingeIncl = style.artSet && style.artSet[`50x${sk}`];
+  if (mainDoors && !hingeIncl) rows.push({ group: 'Scharniere', name: H.name, art: H.art, qty: mainDoors, note: `1 Pack je Tür (${mainDoors * H.pack} Scharniere)` });
   if (single) {
     const packs = Math.ceil(single / 3);
     rows.push({ group: 'Scharniere', name: HINGES['195'].name + ' – für Aufsatzfronten', art: HINGES['195'].art, qty: packs, note: `${single} Scharniere benötigt` });
@@ -102,13 +124,19 @@ export function shopList(sc, s, fplan, splan) {
   const P = s.prices || {}, items = P.items || {};
   for (const row of rows) {
     const isDoor = row.door || (row.group === 'Fronten' && /Tür/.test(row.name)) || /^Bettfront/.test(row.name);
-    if (isDoor) { row.unit = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor && row.cutDoor === row.qty ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
-    else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontpreis enthalten'; row.fixed = true; }
+    if (isDoor) {
+      const withH = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0;
+      if (row.needHinge === false) { row.unit = P.doorBare !== undefined && P.doorBare !== '' ? +P.doorBare : withH; row.note = (row.note ? row.note + ' · ' : '') + 'ohne Scharniere'; }
+      else { row.unit = withH; row.note = (row.note ? row.note + ' · ' : '') + (row.needHinge ? 'inkl. Scharniere' : row.cutDoor && row.cutDoor === row.qty ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); }
+      row.fixed = true; row.promo = true;
+    }
+    else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontartikel „mit Scharnieren“ enthalten'; row.fixed = true; }
     else {
       const k = priceKey(row); row.pkey = k;
       if (items[k] !== undefined && items[k] !== '') { row.unit = +items[k]; row.note = (row.note ? row.note + ' · ' : '') + 'eigener Preis'; }
       else { const dp = defaultPrice(row); row.unit = dp ? dp.price : null; if (dp) { row.note = (row.note ? row.note + ' · ' : '') + dp.src; row.defaultPrice = true; } }
     }
+    if (row.group === 'KOMPLEMENT Inneneinrichtung' || /^(KOMPLEMENT|PAX)\b/.test(row.name)) row.promo = true;
     row.sum = row.unit !== null && row.unit !== undefined ? row.unit * row.qty : null;
   }
   const order = ['Fronten', 'Scharniere', 'Platten', 'KOMPLEMENT Inneneinrichtung', 'Klappbett', 'Beschläge', 'Holz'];
