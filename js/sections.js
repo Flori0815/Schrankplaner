@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=21';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=22';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -18,7 +18,7 @@ export const CAT = {
   endclad:  { n: 'Abschlusswange (PAX-Tür, Zuschnitt)', c: '#0891b2' },
   batten:   { n: 'Auflageleiste', c: '#7c2d12' },
   steel:    { n: 'Stahlachse (Rundstahl)', c: '#111827' },
-  stiff:    { n: 'Aussteifung Rückwand (Kreuz/Stoßleiste)', c: '#ea580c' },
+  stiff:    { n: 'Aussteifung Rückwand (Riegel)', c: '#ea580c' },
   rost:     { n: 'Lattenrost', c: '#a16207' },
   mattress: { n: 'Matratze', c: '#e2e8f0' },
   other:    { n: 'Sonstiges', c: '#d6d3d1' },
@@ -41,7 +41,7 @@ export function catOf(b) {
     case 'back': case 'oakback': return 'back';
     case 'steel': return 'steel';
   }
-  if (/Kreuzstrebe|Stoßleiste/.test(n)) return 'stiff';
+  if (/Riegel|Kreuzstrebe|Stoßleiste/.test(n)) return 'stiff';
   if (b.bedPart && b.mat === 'frame') return 'batten';
   if (/Klappbett/.test(n)) return 'bedframe';
   if (b.mat === 'frame' || /Sockelrahmen|Sockelblende/.test(n)) return 'frame';

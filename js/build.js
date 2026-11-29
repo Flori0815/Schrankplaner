@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=21';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=22';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -88,7 +88,7 @@ export function bedAirGap(b) { return b.rost === '1x160' && b.midBeam !== false 
 
 export function bedMinDepth(s) {
   const b = s.bed;
-  const inside = b.frontT + bedAirGap(b) + (+b.raise || 0) + b.rostH + b.matH + (b.backStiff !== false ? +b.stiffT || 18 : 0);
+  const inside = b.frontT + bedAirGap(b) + (+b.raise || 0) + b.rostH + b.matH;
   return Math.ceil((inside + s.mat.grooveInset + s.mat.backT + 10) / 5) * 5;
 }
 
@@ -383,7 +383,7 @@ function sweepCheck(sc) {
         lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y);
       }
     }
-    const fixed = sc.boxes.filter(b => !b.bedPart && b.kind !== 'rod' && b.max[0] > lo[0] && b.min[0] < hi[0] && b.max[1] > lo[1] && b.min[1] < hi[1]);
+    const fixed = sc.boxes.filter(b => !b.bedPart && b.kind !== 'rod' && !b.stiff && b.max[0] > lo[0] && b.min[0] < hi[0] && b.max[1] > lo[1] && b.min[1] < hi[1]);
     const found = new Set();
     for (const [x, y, z, p, deg] of W) {
       if (z < -0.5) { found.add('Boden'); continue; }
@@ -701,50 +701,30 @@ function buildZone(s) {
     const sbR = Math.hypot(rr + 30, rr + 12) + 8, sb1 = za - 15;
     if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - sbR - t, da - sbR, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
     const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
-    // Aussteifung der Rückwand: flaches Kreuz (überblattet) + Stoßleisten an Plattenstößen, innen auf der Rückwand
+    // Aussteifung der Rückwand: je ein senkrechter und ein waagerechter Riegel innen auf der Rückwand
+    // (mittig überblattet); Diagonalsteifigkeit kommt aus der Rückwand. Riegeldicke wird bei der
+    // Bettschranktiefe nicht berücksichtigt (Matratze gibt nach).
     let stiffD = 0;
     if (b.backStiff !== false) {
       const sw = +b.stiffW || 100, sT = +b.stiffT || 18;
       const d0s = gi + bt, d1s = d0s + sT;
       const ua = inner.u0, ub = inner.u1, za0 = railH, zb = Hc - t;
-      const Wi = ub - ua, Hi = zb - za0, al = Math.atan2(Hi, Wi), len = Math.hypot(Wi, Hi);
-      const sh = Math.max((sw / 2) * Math.tan(al), (sw / 2) / Math.tan(al));   // Enden so kürzen, dass der Streifen innen bleibt
-      const ex = Math.cos(al), ez = Math.sin(al);
-      // zwei Diagonalen, je in der Mitte gestoßen (eine durchgehende Diagonale wäre länger als die Platte)
-      const ucx = (ua + ub) / 2, zcx = (za0 + zb) / 2;
-      const armL = len / 2 - sh;                       // Mittellinie Arm: vom gekürzten Ende bis zur Mitte
-      const armCut = Math.round(armL + (sw / 2) * Math.max(Math.tan(al), 1 / Math.tan(al)));
-      for (const sg of [1, -1]) {
-        const c0 = sg > 0 ? [ua, za0] : [ub, za0], dir = [sg * ex, ez], nrm = [-dir[1], dir[0]];
-        const p0 = [c0[0] + dir[0] * sh, c0[1] + dir[1] * sh], p1 = [c0[0] + dir[0] * (len - sh), c0[1] + dir[1] * (len - sh)];
-        for (const [q0, q1] of [[p0, [ucx, zcx]], [[ucx, zcx], p1]]) {
-          const poly = [[q0[0] + nrm[0] * sw / 2, q0[1] + nrm[1] * sw / 2], [q1[0] + nrm[0] * sw / 2, q1[1] + nrm[1] * sw / 2], [q1[0] - nrm[0] * sw / 2, q1[1] - nrm[1] * sw / 2], [q0[0] - nrm[0] * sw / 2, q0[1] - nrm[1] * sw / 2]];
-          prism(fr, poly, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Kreuzstrebe-Arm Rückwand (Enden nach Anriss, in der Mitte gestoßen)', sT), cutDims: { L: armCut, W: sw } });
-        }
-      }
-      // Stoßleisten an den Teilungen der Rückwand (gleiche Teilung wie im Plattenplan)
+      const Wi = ub - ua, Hi = zb - za0;
+      // Lage des senkrechten Riegels: auf der Teilung der Rückwand (wie im Plattenplan), sonst mittig
       const Wb = Wd - 2 * t + 2 * g - 2, Hb = Hc - t - railH + 2 * g - 2;
       const SW = +s.cut.sheetW, SH = +s.cut.sheetH;
       const lng = Math.max(Wb, Hb), sht = Math.min(Wb, Hb), widthIsLong = Wb >= Hb;
       let best = null;
       for (const [a2, b2, longFirst] of [[lng, sht, true], [sht, lng, false]]) {
         const na = Math.ceil(a2 / SW), nb = Math.ceil(b2 / SH);
-        if (!best || na * nb < best.n) {
-          const nLong = longFirst ? na : nb, nShort = longFirst ? nb : na;
-          best = { n: na * nb, nW: widthIsLong ? nLong : nShort, nH: widthIsLong ? nShort : nLong };
-        }
+        if (!best || na * nb < best.n) { const nLong = longFirst ? na : nb, nShort = longFirst ? nb : na; best = { n: na * nb, nW: widthIsLong ? nLong : nShort, nH: widthIsLong ? nShort : nLong }; }
       }
-      const halfZ = (sw / 2) / Math.cos(al) + 2;   // Kreuz an der senkrechten Mittellinie freilassen
-      for (let k = 1; k < best.nW; k++) {
-        const uj = ua + k * Wi / best.nW;
-        const segs = Math.abs(uj - ucx) < 1 ? [[za0, zcx - halfZ], [zcx + halfZ, zb]] : [[za0, zb]];
-        for (const [z0s, z1s] of segs) boxR(fr, uj - sw / 2, uj + sw / 2, z0s, z1s, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Stoßleiste Rückwand (senkrecht)', sT) });
-      }
-      for (let k = 1; k < best.nH; k++) {
-        const zj = za0 + k * Hi / best.nH;
-        boxR(fr, ua, ub, zj - sw / 2, zj + sw / 2, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Stoßleiste Rückwand (waagerecht, an Kreuz anpassen)', sT) });
-      }
-      stiffD = sT;
+      const vPos = best.nW > 1 ? [...Array(best.nW - 1)].map((_, k) => ua + (k + 1) * Wi / best.nW) : [ua + Wi / 2];
+      const hPos = best.nH > 1 ? [...Array(best.nH - 1)].map((_, k) => za0 + (k + 1) * Hi / best.nH) : [za0 + Hi / 2];
+      const o2 = { mat: 'mpx', elemId: id, stiff: true };
+      for (const uj of vPos) boxR(fr, uj - sw / 2, uj + sw / 2, za0, zb, d0s, d1s, { ...o2, cut: cut('Bettschrank: Riegel senkrecht (Rückwand, überblattet)', sT) });
+      for (const zj of hPos) boxR(fr, ua, ub, zj - sw / 2, zj + sw / 2, d0s, d1s, { ...o2, cut: cut('Bettschrank: Riegel waagerecht (Rückwand, überblattet)', sT) });
+      stiffD = 0;   // Riegeldicke bewusst nicht berücksichtigt
     }
     el.inner = inner;
     // Stahlachse (fest in den Seitenwänden, Sacklöcher 12 mm)
