@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, kFor, optimizeLift, pos } from './bedphys.js?v=30';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=30';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=31';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=31';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -809,7 +809,7 @@ function buildZone(s) {
       if (sb1 > 20 && dB - t > inner.d0 + 20) boxR(fr, ucv - hw + ft + 2, ucv + hw - ft - 2, 0, sb1, dB - t, dB, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Sockelblende zurückgesetzt (zwischen den Zargen)', t) });
     }
     const legY0 = -za, legY1 = yc0;
-    // ---- Mechanik: Masse/Schwerpunkt, Seilzug mit Linearantrieb im Eckschrank ----
+    // ---- Mechanik: Masse/Schwerpunkt, Seilzug mit einem Linearantrieb ----
     let mass = 0, my = 0, mz = 0;
     for (const p of parts) {
       const vol = (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / 1e9;
@@ -821,78 +821,89 @@ function buildZone(s) {
     let maxR = 0;
     for (const p of parts) if (p.Y1 > 0) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) if (Y > 0) maxR = Math.max(maxR, Math.hypot(Y, Z));
     const lp = b.lift = b.lift || {};
-    const ropeY = yf1 + zH - 20;                                  // Anschlagöse oben an der Zarge (außen)
-    const makeB = f => [ropeY, ZS + L * f];
-    // Rollenfach oben hinten im Bettschrank (über dem Schwenkradius)
-    const boxH = Math.max(40, +lp.boxH || 100);
-    const boxZ1 = inner.z1, boxZ0 = inner.z1 - boxH;
-    const swingTop = za + Math.max(maxR, ZS + L);
-    if (swingTop + 10 > boxZ0) warn(`Klappbett: kein Platz für die oberen Umlenkrollen – Bett schwenkt bis ${Math.round(swingTop)} mm, Rollenfach (${Math.round(boxH)} mm) beginnt bei ${Math.round(boxZ0)} mm`, id);
-    const pdMin = inner.d0 + 40 - da, pdMax = c - 40;
-    const Pz = (boxZ0 + boxZ1) / 2 - za;
+    // Bettfront in Bettkoordinaten (Seil und Rolle dürfen nicht hineinschwenken)
+    const cladP = parts.filter(p => p.mat === 'clad');
+    const frontR = cladP.length ? { Y0: Math.min(...cladP.map(p => p.Y0)), Y1: Math.max(...cladP.map(p => p.Y1)), Z0: Math.min(...cladP.map(p => p.Z0)), Z1: Math.max(...cladP.map(p => p.Z1)) } : null;
     const stroke = Math.max(50, +lp.stroke || 450), force = Math.max(100, +lp.force || 3000), speed = Math.max(0.5, +lp.speed || 5);
-    const count = +lp.count === 1 ? 1 : 2, eta = Math.max(0.5, Math.min(1, +lp.eta || 0.95));
-    // automatische Seilanordnung (Anschlag + obere Rolle + Übersetzung), sonst Werte des Nutzers
+    const eta = Math.max(0.5, Math.min(1, +lp.eta || 0.95)), mount = lp.mount === 'corner' ? 'corner' : 'top';
+    const pTop = inner.z1 - 25 - za;                                // Rolle direkt unter dem Deckel
+    const mOf = P => (mount === 'top' ? 2 : 3) + (P[1] < pTop - 35 ? 1 : 0);   // Rollen im Kraftweg
+    const lim = { bY: [yf1 + 10, yf1 + zH - 10], bZ: [Zlow + 20, ZS + L - 20], pD: [inner.d0 + 30 - da, c - 30], pZ: [50 - za, pTop] };
     const auto = lp.auto !== false;
-    let posF = Math.max(5, Math.min(100, +lp.pos || 50)) / 100;
-    let Pd = Math.max(pdMin, Math.min(pdMax, +lp.pulleyBack > 0 ? c - +lp.pulleyBack : pdMin));
-    let kk = +lp.k > 0 ? Math.max(1, Math.min(6, Math.round(+lp.k))) : null;   // leer = automatisch
-    let optRes = null;
+    let v, optOk = true;
     if (auto) {
-      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, ropeY, ZS, L, pdMin, pdMax, Pz, count, eta, stroke, force].map(v => Math.round(v * 100) / 100));
-      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 50) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, makeB, pd: [pdMin, pdMax], pz: Pz, count, eta, stroke, force })); }
-      optRes = LIFT_CACHE.get(key);
-      if (optRes) { posF = optRes.f; Pd = optRes.Pd; kk = optRes.k; }
+      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, lim, eta, mount, stroke, frontR].map(x => JSON.stringify(x)));
+      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 30) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, lim, eta, mOf, stroke, front: frontR })); }
+      const res = LIFT_CACHE.get(key); v = res.v; optOk = res.ok;
+    } else {
+      // Eingaben: Anschlag Bett über Bodenplatte / ab Achse, Rolle hinter Vorderkante / über Boden
+      v = { bY: yf1 + (+lp.bY || 100), bZ: +lp.bZ || 600, pD: c - (+lp.pD || 250), pZ: (+lp.pZ || 2200) - za };
     }
-    const pre = liftSummary(phys, { B: makeB(posF), P: [Pd, Pz], count, eta, stroke, k: 1 });
-    if (!kk || (auto && !optRes)) kk = kFor(pre.travel, stroke) || 6;
-    const lift = { B: makeB(posF), P: [Pd, Pz], count, eta, stroke, k: kk };
+    const cl = (k, x) => Math.max(lim[k][0], Math.min(lim[k][1], x));
+    v = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cl(k, x)]));
+    const lift = { B: [v.bY, v.bZ], P: [v.pD, v.pZ], eta, m: mOf([v.pD, v.pZ]) };
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
     const crv = curve(phys, lift, 3), now = liftEval(phys, lift, th0), sum = liftSummary(phys, lift);
+    const clash = ropeClash(lift, frontR);
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
-    // Eckschrank (Blindbereich an der Wand) auf der Eckseite der Bettzeile
-    const cSg = cornerAtStart ? -1 : 1;
-    const cornerU = cornerAtStart ? u0 / 2 : u0 + Wd + 300;
-    const cornerW = cornerAtStart ? u0 : 0;
-    if (cornerW < 250) warn('Klappbett: kein Eckschrank auf der Eckseite für die Linearantriebe gefunden', id);
-    const Lret = Math.max(stroke + 100, +lp.retracted || stroke + 170);
-    const actZ0 = inner.z0 + 20, blockH = 80;
-    const actTop = actZ0 + Lret + stroke + blockH + 60;
-    if (actTop > za + Pz - 40) warn(`Klappbett: Linearantrieb ausgefahren ${Math.round(actTop)} mm hoch – passt nicht unter die Umlenkrolle (${Math.round(za + Pz)} mm)`, id);
-    const time = sum.actTravel / speed;
+    const Lret = Math.max(stroke + 100, +lp.retracted || stroke + 170), actH = Math.max(30, +lp.actH || 65);
+    const time = sum.travel / speed;
+    // Anzeige in Nutzer-Koordinaten
+    const disp = { bY: Math.round(v.bY - yf1), bZ: Math.round(v.bZ), pD: Math.round(c - v.pD), pZ: Math.round(v.pZ + za) };
     el.bed = { ...(el.bed || {}), phys, curve: crv, now, angle: th0,
-      lift: { ...lift, ...sum, force, speed, time, pos: Math.round(posF * 100), pulleyBack: Math.round(c - Pd), auto, optOk: !!optRes, Lret, boxZ0, boxZ1, xS } };
-    if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschlag oder Umlenkrolle versetzen', id);
-    else if (sum.maxF > force) warn(`Klappbett: Linearantrieb braucht bis ${Math.round(sum.maxF)} N, Nennkraft ${force} N – ${count === 1 ? 'je Seite einen Antrieb vorsehen oder ' : ''}stärkeren Antrieb wählen`, id);
-    if (sum.actTravel > stroke) warn(`Klappbett: Seilweg ${Math.round(sum.travel)} mm braucht bei ${kk}:1 ${Math.round(sum.actTravel)} mm Hub, Antrieb hat ${stroke} mm`, id);
-    if (auto && !optRes) warn('Klappbett: keine Seilanordnung gefunden, bei der Hub und Kraft des Antriebs passen', id);
+      lift: { ...lift, ...sum, force, stroke, speed, time, mount, auto, optOk, disp, Lret, actH, clash, xS },
+      liftCtx: { phys, lim, eta, mOf, front: frontR } };
+    if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschläge versetzen', id);
+    else if (sum.maxF > force) warn(`Klappbett: Linearantrieb braucht bis ${Math.round(sum.maxF)} N, Nennkraft ${force} N – stärkeren Antrieb oder längeren Hub wählen`, id);
+    if (sum.travel > stroke) warn(`Klappbett: Seilweg ${Math.round(sum.travel)} mm, Hub nur ${stroke} mm – Anschläge näher an die Achse oder längerer Hub`, id);
+    if (clash) warn('Klappbett: Seil oder Umlenkrolle schwenkt in die Bettfront – Anschläge versetzen', id);
+    if (auto && !optOk) warn('Klappbett: Optimierer findet keine Seillage, die alle Bedingungen erfüllt', id);
     sc.ropeLines = sc.ropeLines || [];
     {
       const th = th0 * Math.PI / 180, [dB, zB] = pos(lift.B[0], lift.B[1], th);
       for (const xx of [-xS, xS]) {
-        const A = toW(fr, u0 + Wd / 2 + xx, da + dB), Bp = toW(fr, u0 + Wd / 2 + xx, da + Pd);
-        sc.ropeLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + zB], b: [Bp[0], Bp[1], za + Pz] });
+        const A = toW(fr, u0 + Wd / 2 + xx, da + dB), Bp = toW(fr, u0 + Wd / 2 + xx, da + v.pD);
+        sc.ropeLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + zB], b: [Bp[0], Bp[1], za + v.pZ] });
       }
     }
-    // obere Umlenkrollen, waagerechte Seile zur Eckseite, Durchführung, Antriebe im Eckschrank
-    const zP = za + Pz, dP = da + Pd, rs = 3;
+    // Rollen, Seilführung und Antrieb
+    const zP = za + v.pZ, dP = da + v.pD, rs = 3, zT = inner.z1 - 25;
     const ropeO = lbl => ({ mat: 'steel', elemId: id, label: lbl, stiff: true });
-    for (const sg of [-1, 1]) {
-      boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, zP - 30, zP + 30, dP - 30, dP + 30, ropeO('Umlenkrolle oben'));
-      const uFrom = ucv + sg * xS, uTo = cornerU;
-      boxR(fr, Math.min(uFrom, uTo), Math.max(uFrom, uTo), zP + 25 - rs + (sg > 0 ? 0 : 8), zP + 25 + rs + (sg > 0 ? 0 : 8), dP - rs, dP + rs, ropeO('Seil zur Eckseite (durch die Seitenwand)'));
-    }
-    const actD = count === 2 ? [dP - 45, dP + 45] : [dP];
-    for (const dd of actD) {
-      boxR(fr, cornerU - 30, cornerU + 30, zP - 25, zP + 35, dd - 30, dd + 30, ropeO('Umlenkrolle im Eckschrank'));
-      boxR(fr, cornerU - 35, cornerU + 35, actZ0, actZ0 + Lret - 120, dd - 35, dd + 35, ropeO(`Linearantrieb ${force} N, Hub ${stroke} mm`));
-      const ext = Math.min(stroke, Math.max(0, sum.actTravel * Math.min(1, th0 / 90)));
+    const ext = Math.min(stroke, sum.travel * Math.min(1, th0 / 90));
+    if (mount === 'top') {
+      // Antrieb liegt oben auf dem Deckel (hinter der Zierleiste), Kolbenstange zur Mitte, Seilwaage
+      const dA = Math.max(inner.d0 + 40, Math.min(D - 60, dP)), uA0 = ucv - (Lret + stroke) / 2;
+      boxR(fr, uA0, uA0 + Lret - 100, Hc, Hc + actH, dA - actH / 2, dA + actH / 2, ropeO(`Linearantrieb ${force} N, Hub ${stroke} mm (auf dem Schrank)`));
+      boxR(fr, uA0 + Lret - 100, uA0 + Lret + ext, Hc + actH / 2 - 10, Hc + actH / 2 + 10, dA - 10, dA + 10, ropeO('Kolbenstange'));
+      boxR(fr, uA0 + Lret + ext, uA0 + Lret + ext + 60, Hc + 5, Hc + actH - 5, dA - 30, dA + 30, ropeO('Seilwaage'));
+      for (const sg of [-1, 1]) {
+        boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, zP - 25, zP + 25, dP - 25, dP + 25, ropeO('Umlenkrolle am Korpus'));
+        if (zP < zT - 10) boxR(fr, ucv + sg * xS - rs, ucv + sg * xS + rs, zP, zT, dP - rs, dP + rs, ropeO('Seil nach oben'));
+        boxR(fr, ucv + sg * xS - rs, ucv + sg * xS + rs, zT, Hc + actH / 2, dP - rs, dP + rs, ropeO('Seil durch den Deckel'));
+        const uE = uA0 + Lret + ext + 30;
+        boxR(fr, Math.min(ucv + sg * xS, uE), Math.max(ucv + sg * xS, uE), Hc + actH / 2 - rs + sg * 8, Hc + actH / 2 + rs + sg * 8, Math.min(dP, dA) - rs, Math.max(dP, dA) + rs, ropeO('Seil zur Seilwaage'));
+      }
+      if (actH > d.Ht - 3) warn(`Klappbett: Antrieb ${actH} mm hoch, über dem Schrank nur ${Math.round(d.Ht)} mm bis zur Decke`, id);
+      if (Lret + stroke + 160 > (inner.u1 - inner.u0) + 2 * t + 400) warn(`Klappbett: Antrieb ausgefahren ${Math.round(Lret + stroke)} mm lang – reicht über den Bettschrank hinaus`, id);
+    } else {
+      // Antrieb senkrecht im Blindbereich des Eckschranks
+      const cornerU = cornerAtStart ? u0 / 2 : u0 + Wd + 300;
+      if (!cornerAtStart || u0 < 250) warn('Klappbett: kein Eckschrank auf der Eckseite für den Linearantrieb gefunden', id);
+      const actZ0 = inner.z0 + 20, actTop = actZ0 + Lret + stroke + 140;
+      if (actTop > zT - 40) warn(`Klappbett: Linearantrieb ausgefahren ${Math.round(actTop)} mm hoch – passt nicht unter die Umlenkrolle`, id);
+      for (const sg of [-1, 1]) {
+        boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, zP - 25, zP + 25, dP - 25, dP + 25, ropeO('Umlenkrolle am Korpus'));
+        if (zP < zT - 10) boxR(fr, ucv + sg * xS - rs, ucv + sg * xS + rs, zP, zT, dP - rs, dP + rs, ropeO('Seil nach oben'));
+        boxR(fr, Math.min(ucv + sg * xS, cornerU), Math.max(ucv + sg * xS, cornerU), zT - rs + sg * 8, zT + rs + sg * 8, dP - rs, dP + rs, ropeO('Seil zur Eckseite (durch die Seitenwand)'));
+      }
+      boxR(fr, cornerU - 30, cornerU + 30, zT - 25, zT + 35, dP - 30, dP + 30, ropeO('Umlenkrolle im Eckschrank'));
+      boxR(fr, cornerU - 35, cornerU + 35, actZ0, actZ0 + Lret - 120, dP - 35, dP + 35, ropeO(`Linearantrieb ${force} N, Hub ${stroke} mm`));
       const rodTop = actZ0 + Lret + ext;
-      boxR(fr, cornerU - 10, cornerU + 10, actZ0 + Lret - 120, rodTop, dd - 10, dd + 10, ropeO('Kolbenstange'));
-      boxR(fr, cornerU - 30, cornerU + 30, rodTop, rodTop + blockH, dd - 30, dd + 30, ropeO(`loser Block ${kk}:1`));
-      boxR(fr, cornerU - rs, cornerU + rs, rodTop + blockH, zP - 25, dd - rs, dd + rs, ropeO('Seil zum Antrieb'));
+      boxR(fr, cornerU - 10, cornerU + 10, actZ0 + Lret - 120, rodTop, dP - 10, dP + 10, ropeO('Kolbenstange'));
+      boxR(fr, cornerU - 30, cornerU + 30, rodTop, rodTop + 60, dP - 30, dP + 30, ropeO('Seilwaage'));
+      boxR(fr, cornerU - rs, cornerU + rs, rodTop + 60, zT - 25, dP - rs, dP + rs, ropeO('Seil zum Antrieb'));
     }
-    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, rope: { B: lift.B, P: [Pd, Pz], xs: [-xS, xS] }, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
+    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, rope: { B: lift.B, P: lift.P, xs: [-xS, xS] }, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
     const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
     for (const p of parts) {
@@ -929,16 +940,15 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
     {
       const R = el.bed.lift;
-      const bedRope = Math.ceil((R.Lmax + Math.abs(cornerU - ucv) + xS + 2000 + R.k * (R.stroke + 300)) / 100) * 100;
-      const brk = Math.ceil(R.maxT * (R.count === 1 ? 2 : 1) * 5 / 9.81 / 50) * 50;    // 5-fache Sicherheit
-      sc.buy.push({ group: 'Klappbett', name: `Linearantrieb 12 V, ${R.force} N, Hub ${R.stroke} mm, ${R.speed} mm/s (mit Endschaltern)`, art: '', qty: R.count });
-      if (R.count === 2) sc.buy.push({ group: 'Klappbett', name: 'Synchronsteuerung für 2 Linearantriebe (Hall-Sensoren) mit Taster auf/ab', art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: `Netzteil 12 V, ≥ ${R.count * 6} A`, art: '', qty: 1 });
+      const bedRope = Math.ceil((R.Lmax + (inner.z1 - za - R.P[1]) + Wd / 2 + (R.mount === 'corner' ? 2500 : 600) + R.stroke) / 100) * 100;
+      const brk = Math.ceil(R.maxT * 5 / 9.81 / 50) * 50;            // 5-fache Sicherheit
+      sc.buy.push({ group: 'Klappbett', name: `Linearantrieb 12 V, ≥ ${Math.ceil(R.maxF / 500) * 500} N (gewählt ${R.force} N), Hub ${R.stroke} mm, ${R.speed} mm/s, mit Endschaltern – ${R.mount === 'top' ? 'liegend oben auf dem Schrank' : 'stehend im Eckschrank'}`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: 'Netzteil 12 V, ≥ 10 A, mit Taster auf/ab', art: '', qty: 1 });
       sc.buy.push({ group: 'Klappbett', name: `Seil Ø6 mm (Dyneema, Bruchlast ≥ ${brk} kg) – 2 × ${bedRope} mm`, art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: `Umlenkrolle kugelgelagert Ø ≥ 40 mm (2 × oben, 2 × Eckseite, ${R.count === 2 ? 2 : 1} × im Eckschrank)`, art: '', qty: R.count === 2 ? 6 : 5 });
-      if (R.k > 1) sc.buy.push({ group: 'Klappbett', name: `Rollenblock ${R.k}:1 (loser Block an der Kolbenstange, fester Block oben)`, art: '', qty: R.count });
-      if (R.count === 1) sc.buy.push({ group: 'Klappbett', name: 'Seilwaage (Ausgleichsrolle) für beide Bettseile', art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: 'Seilanschlag am Bett: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
+      const nP = 2 * R.m - (R.mount === 'top' ? 0 : 1);
+      sc.buy.push({ group: 'Klappbett', name: `Umlenkrolle kugelgelagert Ø ≥ 40 mm (je Seite am Korpus${R.m > (R.mount === 'top' ? 2 : 3) ? ', unter dem Deckel' : ''}, auf dem Deckel${R.mount === 'corner' ? ', im Eckschrank' : ''})`, art: '', qty: nP });
+      sc.buy.push({ group: 'Klappbett', name: 'Seilwaage (Ausgleichsrolle) an der Kolbenstange für beide Seile', art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: 'Seilanschlag am Bettrahmen: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
     }
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
