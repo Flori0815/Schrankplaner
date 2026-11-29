@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 10,
+    version: 11,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -77,9 +77,10 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
-      // Seilwinde: je Seite ein Seil am Bettkasten, direkt auf eine Wickelwelle im Fach unter dem Deckel;
-      // selbsthemmendes Getriebe mit abnehmbarer Kurbel (Kurbelöse in der Zierleiste oder seitlich)
-      winch: { pos: 50, drumD: 50, ratio: 10, eta: 0.7, crankR: 150, drumBack: 0, boxH: 100, target: 5, crank: 'crown' },
+      // Seilzug mit Linearantrieb: je Seite ein Seil am Bettkasten, oben hinten über Umlenkrollen zur Eckseite,
+      // durch die Seitenwand in den Eckschrank (Blindbereich an der Wand), dort zieht ein Linearantrieb über
+      // einen Rollenblock k:1 (Seilweg = k × Hub). auto = Anschlag, Rolle und k werden optimiert.
+      lift: { auto: true, count: 2, force: 3000, stroke: 450, speed: 5, retracted: 620, eta: 0.95, pos: 50, pulleyBack: 0, k: 0, boxH: 100 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
@@ -114,7 +115,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -161,6 +162,11 @@ export function migrate(s) {
     // Flaschenzug entfällt, stattdessen Seilwinde mit Kurbel
     s.version = 10;
     if (s.bed) { if (s.bed.rope && s.bed.rope.pos) s.bed.winch = { pos: s.bed.rope.pos }; delete s.bed.rope; }
+  }
+  if (s.version === 10) {
+    // Seilwinde entfällt, stattdessen Linearantrieb im Eckschrank
+    s.version = 11;
+    if (s.bed) delete s.bed.winch;
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
