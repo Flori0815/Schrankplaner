@@ -1,5 +1,5 @@
 // Schnittpläne: (1) zugeschnittene PAX-Fronten (Zierleiste, Wangen-Reststücke), (2) Multiplex-/Rückwandplatten
-import { cutList } from './lists.js?v=13';
+import { cutList } from './lists.js?v=14';
 
 const r = v => Math.round(v);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -38,7 +38,8 @@ export function frontPlan(s, sc) {
       if (rest !== null && (!best || rest < best.rest)) best = { st, side, rest };
     }
     if (!best) {
-      const cand = types.filter(t => t.w >= x.w - 0.01).sort((a, b) => a.price - b.price || b.w - a.w);
+      // schmalste passende Tür (25er, wenn das Stück hineinpasst)
+      const cand = types.filter(t => t.w >= x.w - 0.01).sort((a, b) => a.price - b.price || a.w - b.w);
       if (!cand.length) continue;
       const t = cand[0];
       const st = { nom: t.nom, w: t.w, L, price: t.price, lanes: [{ width: 0, used: 0, items: [] }, { width: 0, used: 0, items: [] }] };
@@ -46,6 +47,14 @@ export function frontPlan(s, sc) {
     }
     put(best.st, best.side, x);
   }
+  // 50er-Tür, deren Bahnen auch in eine 25er passen, auf 25er umstellen
+  const t25 = types.find(t => t.nom === 25);
+  for (const st of stocks) {
+    const [a, b] = st.lanes;
+    const need = a.width + b.width + (a.width > 0 && b.width > 0 ? kerf : 0);
+    if (st.nom === 50 && need <= t25.w + 0.01 && t25.price <= st.price) { st.nom = 25; st.w = t25.w; st.price = t25.price; }
+  }
+  stocks.sort((p, q) => q.nom - p.nom);
   for (const st of stocks) {
     const used = st.lanes.reduce((a, l) => a + l.items.reduce((b, it) => b + it.w * it.L, 0), 0);
     st.util = used / (st.w * st.L);

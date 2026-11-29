@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=13';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=13';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=13';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=13';
-import { renderSection, sectionRange } from './sections.js?v=13';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=13';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=13';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=14';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=14';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=14';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=14';
+import { renderSection, sectionRange } from './sections.js?v=14';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=14';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=14';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -281,7 +281,7 @@ function renderLists() {
   const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
   const total = sl.reduce((a, x) => a + (x.sum || 0), 0), missing = sl.filter(x => x.sum === null).length;
   let h = `<h3>Einkaufsliste</h3>
-    <div class="kv" style="max-width:520px"><span>Summe (eingetragene Preise)</span><b>${eur(total)}</b>${missing ? `<span>Positionen ohne Preis</span><b class="warn">${missing}</b>` : ''}<span>Front inkl. Scharnier</span><b><input type="number" data-path="prices.door" value="${S.prices.door}" style="width:80px"> €</b></div>
+    <div class="kv" style="max-width:520px"><span>Summe (eingetragene Preise)</span><b>${eur(total)}</b>${missing ? `<span>Positionen ohne Preis</span><b class="warn">${missing}</b>` : ''}<span>Front 50 inkl. Scharnier</span><b><input type="number" data-path="prices.door" value="${S.prices.door}" style="width:80px"> €</b><span>Front 25 (leer = wie 50)</span><b><input type="number" data-path="prices.door25" value="${S.prices.door25 ?? ''}" style="width:80px"> €</b></div>
     <table><tr><th>Anz.</th><th>Artikel</th><th>Art.-Nr.</th><th>Einzelpreis €</th><th>Summe</th><th>Hinweis</th></tr>${sl.map(x => `<tr><td class="n">${x.qty}</td><td>${esc(x.name)}</td><td>${esc(x.art)}</td><td class="n">${x.fixed ? (x.unit ? eur(x.unit) : '–') : `<input type="number" step="0.01" min="0" data-price="${esc(x.pkey)}" value="${x.unit ?? ''}" placeholder="Preis" style="width:90px">`}</td><td class="n">${x.sum !== null ? eur(x.sum) : ''}</td><td>${esc(x.note || '')}</td></tr>`).join('')}</table>
     <div class="note">Front-Preis gilt für alle PAX-Türen (50/25) inkl. Scharnier, auch für Türen, die zugeschnitten werden. Andere Preise trägst du einmal ein, sie werden gespeichert. Artikelnummern aus der IKEA-Kaufhilfe 10/2026.</div>
     <h3>Zuschnittliste Multiplex / Rückwand</h3><div class="info">Maße in mm, L × B. Plattenbedarf siehe Reiter „Schnittplan“.</div>
@@ -307,6 +307,7 @@ function onChange(e) {
     saveLocal(S); renderView(); return;
   }
   const path = t.dataset.path; if (!path) return;
+  if (t.type === 'number' && t.value === '' && path.startsWith('prices.')) { delete S.prices[path.slice(7)]; fplan = frontPlan(S, sc); saveLocal(S); renderView(); return; }
   let v = t.type === 'checkbox' ? t.checked : t.value;
   const old = getP(path);
   if (t.type === 'number' || typeof old === 'number' || (t.tagName === 'SELECT' && typeof old !== 'string' && /^-?\d+(\.\d+)?$/.test(v))) { v = parseFloat(v); if (!isFinite(v)) return; }
@@ -458,7 +459,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=13').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=14').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
