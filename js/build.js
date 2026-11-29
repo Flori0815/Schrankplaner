@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=23';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=23';
+import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=24';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=24';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
