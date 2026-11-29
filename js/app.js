@@ -1,9 +1,9 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=11';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=11';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=11';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=11';
-import { renderSection, sectionRange } from './sections.js?v=11';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=11';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=12';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=12';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=12';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=12';
+import { renderSection, sectionRange } from './sections.js?v=12';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=12';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -149,7 +149,7 @@ function renderInspector() {
   } else if (el.kind === 'endclad') {
     const k = el.run;
     h += chk('Abschlusswange aktiv', `runs.${k}.endCladding`);
-    h += `<div class="kv"><span>Tiefe gesamt (bis Frontebene)</span><b>${r0(el.D)} mm</b><span>Stücke von vorn</span><b>${el.pieces.join(' + ')} mm</b></div>`;
+    h += `<div class="kv"><span>Tiefe gesamt (bis Frontebene)</span><b>${r0(el.D)} mm</b><span>Stücke von vorn</span><b>${el.pieces.join(' + ')} mm</b>${isFinite(el.joint) ? `<span>Fuge zur Nachbartür</span><b>${(Math.round(el.joint * 10) / 10)} mm</b>` : ''}${el.shim > 0.05 ? `<span>Distanz zur Seitenwand</span><b>${(Math.round(el.shim * 10) / 10)} mm</b>` : ''}</div>`;
     h += `<div class="info">Vorn eine ganze PAX-Tür, hinten der Zuschnitt. Höhe wie die übrigen Türen, Fuge 5 mm. Von innen durch die Seitenwand verschrauben.</div>`;
   } else if (el.kind === 'autofill') {
     h += `<div class="info">Automatische Passblende für den Rest der Zeile. Über „Ausrichtung“ links verschieben oder Korpus ergänzen.</div>`;
@@ -427,7 +427,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=11').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=12').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
