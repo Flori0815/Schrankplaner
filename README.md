@@ -20,6 +20,7 @@ Türen, Scharniere und KOMPLEMENT-Inneneinrichtung werden bei IKEA gekauft.
 - Zierleiste je Wand durchlaufend, aus PAX-Fronten geschnitten (Originalkante unten), Stöße auf Türfugen; Abschlusswangen an offenen Flankenenden
 - Schnittplan: optimierter Fronten-Zuschnitt (Stücke an Original-Längskanten) und Plattenzuschnitt (MaxRects) mit Darstellung
 - Einkaufsliste mit Preisen (Front inkl. Scharnier 50 €, übrige Preise eintragbar)
+- Klappbett-Mechanik: Stahlachse durch verlängerte Zargen mit Doppler, Gasdruckfedern mit automatischer Auslegung, Handkraft am Griff live über den Klappwinkel (Diagramm), Klappwinkel-Regler für alle Ansichten
 - Bohrplan je Seitenwand mit Lochreihen, Scharnier-Montageplatten und Nut
 - Zuschnittliste, Einkaufsliste und Bohrplan als CSV
 - Speichern/Laden als JSON, automatische Speicherung im Browser

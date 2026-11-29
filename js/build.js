@@ -1,6 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=22';
+import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=23';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=23';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -242,6 +243,7 @@ export function buildScene(s) {
   const sc = buildZone(z);
   const T = p => { p[0] += g; p[1] += g; };
   for (const b of sc.boxes) { T(b.min); T(b.max); if (b.corners) b.corners.forEach(T); }
+  for (const gl of sc.gasLines || []) { T(gl.a); T(gl.b); }
   for (const dr of sc.doors) { T(dr.min); T(dr.max); dr.hinge = [dr.hinge[0] + g, dr.hinge[1] + g]; }
   for (const bed of sc.beds) bed.frame = { ...bed.frame, P0: [bed.frame.P0[0] + g, bed.frame.P0[1] + g] };
   const conv = (view, u) => view === 'left' ? s.room.depth - z.room.left - g + u : u + g;
@@ -698,8 +700,7 @@ function buildZone(s) {
     boxR(fr, u0 + t, u0 + Wd - t, 0, railH, gi + bt, gi + bt + t, { ...o, cut: cut('Bettschrank: Bodenleiste hinten', t) });
     boxR(fr, u0 + t - g + 1, u0 + Wd - t + g - 1, railH - g + 1, Hc - t + g - 1, gi, gi + bt, { mat: 'back', elemId: id, cut: cut('Bettschrank: Rückwand (in Nut)', bt) });
     // zurückgesetzte Sockelblende hinter dem Schwenkradius der Lagerböcke
-    const sbR = Math.hypot(rr + 30, rr + 12) + 8, sb1 = za - 15;
-    if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - sbR - t, da - sbR, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
+    // (wird nach dem Aufbau der Bettteile hinter deren Schwenkradius gesetzt)
     const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
     // Aussteifung der Rückwand: je ein senkrechter und ein waagerechter Riegel innen auf der Rückwand
     // (mittig überblattet); Diagonalsteifigkeit kommt aus der Rückwand. Riegeldicke wird bei der
@@ -749,8 +750,10 @@ function buildZone(s) {
     const hw = bd.foW / 2, ft = b.frameT, zH = b.frameH + (+b.raise || 0), L = bd.foL;
     if (-c + rr + 8 > 0 || yf1 > -rr - 8) warn('Klappbett: Achse liegt zu nah an der Bodenplatte – Achsabstand vergrößern', id);
     P_(-hw, hw, -c, yf1, 0, ZS + L, 'bedfront', 'Klappbett: Bodenplatte', b.frontT);
-    P_(-hw, -hw + ft, yf1, yf1 + zH, ZS, ZS + L, 'mpx', 'Klappbett: Seitenzarge', ft);
-    P_(hw - ft, hw, yf1, yf1 + zH, ZS, ZS + L, 'mpx', 'Klappbett: Seitenzarge', ft);
+    // Seitenzargen nach unten bis unter die Achse verlängert (Achse läuft durch die Zargen)
+    const Zlow = -(rr + 35);
+    P_(-hw, -hw + ft, yf1, yf1 + zH, Zlow, ZS + L, 'mpx', 'Klappbett: Seitenzarge (bis unter die Achse, Achsbohrung)', ft);
+    P_(hw - ft, hw, yf1, yf1 + zH, Zlow, ZS + L, 'mpx', 'Klappbett: Seitenzarge (bis unter die Achse, Achsbohrung)', ft);
     P_(-hw + ft, hw - ft, yf1, yf1 + zH, ZS, ZS + ft, 'mpx', 'Klappbett: Kopfzarge', ft);
     P_(-hw + ft, hw - ft, yf1, yf1 + zH, ZS + L - ft, ZS + L, 'mpx', 'Klappbett: Fußzarge', ft);
     P_(-hw + ft, -hw + ft + 24, yf1, yr, ZS + ft, ZS + L - ft, 'frame', null);
@@ -775,7 +778,7 @@ function buildZone(s) {
     const blkT = Math.max(12, Math.min(b.frameT, bd.mechActual - 4));   // aus Rahmenplatte (keine Extra-Plattenstärke)
     for (const sg of [-1, 1]) {
       const xa = sg < 0 ? -hw - blkT : hw, xb = sg < 0 ? -hw : hw + blkT;
-      P_(xa, xb, yf1, rr + 30, -(rr + 12), ZS + 90, 'mpx', 'Klappbett: Lagerbock (Buche/Multiplex, Buchse Ø' + b.rodD + ')', blkT);
+      P_(xa, xb, yf1, yf1 + zH, Zlow, ZS + 250, 'mpx', 'Klappbett: Doppler außen an Zarge (Achsbohrung, Buchse Ø' + b.rodD + ')', blkT);
     }
     // Fronten: PAX-Türen in Originalhöhe, am Bett befestigt
     let cladVol = 0;
@@ -794,8 +797,56 @@ function buildZone(s) {
     }
     function uc() { return u0 + Wd / 2; }
     const ucv = uc();
+    // zurückgesetzte Sockelblende zwischen den Zargen, hinter dem Schwenkradius aller Teile unter der Achse
+    {
+      let sbR = 0;
+      for (const p of parts) if (p.Z0 < 0 && Math.max(Math.abs(p.X0), Math.abs(p.X1)) <= hw - ft + 1) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, Math.min(0, p.Z1)]) sbR = Math.max(sbR, Math.hypot(Y, Z));
+      for (const p of parts) if (p.Z0 < 0 && p.mat === 'clad') for (const Y of [p.Y0, p.Y1]) sbR = Math.max(sbR, Math.hypot(Y, p.Z0));
+      sbR += 10;
+      const sb1 = za - 15, dB = da - sbR;
+      if (sb1 > 20 && dB - t > inner.d0 + 20) boxR(fr, ucv - hw + ft + 2, ucv + hw - ft - 2, 0, sb1, dB - t, dB, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Sockelblende zurückgesetzt (zwischen den Zargen)', t) });
+    }
     const legY0 = -za, legY1 = yc0;
-    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
+    // ---- Mechanik: Masse/Schwerpunkt, Gasdruckfedern, Handkraft ----
+    let mass = 0, my = 0, mz = 0;
+    for (const p of parts) {
+      const vol = (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / 1e9;
+      const m = p.mat === 'mattress' ? +b.matKg : p.mat === 'rost' ? +b.rostKg : p.mat === 'steel' ? 4 : p.mat === 'clad' ? vol * 650 : p.mat === 'frame' ? vol * 500 : vol * M.density;
+      mass += m; my += m * (p.Y0 + p.Y1) / 2; mz += m * (p.Z0 + p.Z1) / 2;
+    }
+    const phys = { mass, Yc: my / mass, Zc: mz / mass, gripY: yc0, gripZ: (+b.gripH || 1800) - za, za };
+    const gas = b.gas = b.gas || {};
+    if (gas.n === undefined) gas.n = 2;
+    if (gas.prog === undefined) gas.prog = 1.3;
+    const lim = { Ad: [-(D - c - inner.d0) + 40, c - 20], Az: [30 - za, inner.z1 - 60 - za], BY: [yf1 + 15, yf1 + zH - 15], BZ: [Zlow + 15, ZS + L - 150] };
+    if (!gas.tuned && gas.n > 0) {
+      const base = { n: gas.n, prog: gas.prog, Ad: -150, Az: 400, BY: yf1 + zH / 2, BZ: 300, F: 1000, Lext: 600, stroke: 250 };
+      const res = optimize(phys, base, lim);
+      if (res) Object.assign(gas, res.gas, { tuned: true });
+    }
+    if (gas.tuned && gas.Ad !== undefined) { const sg0 = springGeometry(gas); gas.Lext = sg0.Lmax + 5; gas.stroke = sg0.stroke + 10; }
+    const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
+    const gasC = gas.n > 0 && gas.Lext ? gas : null;
+    const crv = curve(phys, gasC, 3), now = evalBed(phys, gasC, th0);
+    const gsp = gasC ? springGeometry(gasC) : null;
+    const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
+    el.bed = { ...(el.bed || {}), phys, curve: crv, now, gas: gasC ? { ...gasC } : null, gasGeo: gsp, angle: th0 };
+    if (gasC) {
+      const worst = Math.max(...crv.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand)));   // bei 90° liegt das Bett auf den Füßen
+      if (worst > 150) warn(`Klappbett: Handkraft bis ${Math.round(worst / 9.81)} kg am Griff (${(+b.gripH || 1800) / 1000} m) – Gasfedern prüfen`, id);
+      if (gsp && (gsp.Lmax > gasC.Lext + 0.5 || gsp.Lmin < gasC.Lext - gasC.stroke - 0.5)) warn('Klappbett: Gasfeder-Hub passt nicht zu den Anlenkpunkten – neu auslegen', id);
+      if (gasC.F > 2500) warn(`Klappbett: Gasfeder mit ${Math.round(gasC.F)} N ist sehr stark`, id);
+    }
+    if (crv[0].Fhand > 0) warn('Klappbett: eingeklappt kippt das Bett nach vorn – Federn zu stark', id);
+    if (gasC) {
+      const th = th0 * Math.PI / 180, dB = -gasC.BY * Math.cos(th) + gasC.BZ * Math.sin(th), zB = gasC.BY * Math.sin(th) + gasC.BZ * Math.cos(th);
+      sc.gasLines = sc.gasLines || [];
+      for (const xx of [-xS, xS]) {
+        const A = toW(fr, u0 + Wd / 2 + xx, da + gasC.Ad), Bp = toW(fr, u0 + Wd / 2 + xx, da + dB);
+        sc.gasLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + gasC.Az], b: [Bp[0], Bp[1], za + zB] });
+      }
+    }
+    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, gas: gasC ? { ...gasC, xs: [-xS, xS] } : null, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
     const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
     for (const p of parts) {
@@ -832,7 +883,7 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Rundstahl blank (massiv) Ø${b.rodD} mm, Länge ${Math.round(rodL)} mm (Achse, je 12 mm in Sacklöchern der Seitenwände) – ca. ${rodKg.toFixed(1)} kg`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
-    sc.buy.push({ group: 'Klappbett', name: `Gasdruckfedern-Paar als Hubhilfe (Bettgewicht ca. ${Math.round(kg)} kg, Anlenkung an Seitenwand/Zarge)`, art: '', qty: 1 });
+    if (gasC) sc.buy.push({ group: 'Klappbett', name: `Gasdruckfeder ${Math.round(gasC.F)} N (progressiv ca. ${gasC.prog}), Ausfahrlänge ${Math.round(gasC.Lext)} mm, Hub ${Math.round(gasC.stroke)} mm, mit Gelenkaugen – je Seite eine`, art: '', qty: gasC.n });
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Fuß/Gleiter am Fußende, Höhe ${Math.max(0, Math.round(floorGap))} mm`, art: '', qty: 2 });

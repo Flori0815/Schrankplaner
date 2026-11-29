@@ -73,7 +73,7 @@ export const PRICE_DEFAULTS = [
   { art: '002.263.15', price: 1.99, src: 'IKEA regulär' },
   // Klappbett
   { re: /^Fuß\/Gleiter am Fußende/, price: 2.5, src: 'Schätzung Möbelgleiter' },
-  { re: /^Gasdruckfedern-Paar/, price: 65, src: 'Schätzung Fachhandel (2× 1400–1600 N)' },
+  { re: /^Gasdruckfeder/, price: 32.5, src: 'Schätzung Fachhandel (je Feder, Paar ca. 65 €)' },
   { re: /^Gleitlagerbuchse/, price: 4.5, src: 'Schätzung (igus/Sinterbronze)' },
   { re: /^Lattenrost 160×200/, price: 50, src: 'IKEA LURÖY 160×200' },
   { re: /^Lattenrost 80×200/, price: 42.5, src: 'abgeleitet: halber Preis Rollrost 160×200' },

@@ -77,6 +77,8 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
+      gripH: 1800,             // Griffhöhe des Bedieners (eingeklappt)
+      gas: { n: 2, prog: 1.3 }, // Gasdruckfedern (werden automatisch ausgelegt)
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
