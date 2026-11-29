@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 7,
+    version: 8,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -73,7 +73,8 @@ export function defaultState() {
     },
     bed: {
       matW: 1600, matL: 2000, matH: 200, clear: 10,
-      rost: '2x80',            // '2x80' | '1x160'
+      rost: '1x160',           // '1x160' (IKEA LURÖY + SKORVA-Mittelbalken) | '2x80'
+      midBeam: true,           // Mittelbalken unter 160er-Rost
       rostH: 55, airGap: 12,
       frameT: 18, frameH: 180, frontT: 15,
       mechClear: 25,           // seitlicher Platz Zarge–Schrankseite (Lagerböcke)
@@ -106,7 +107,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -138,6 +139,11 @@ export function migrate(s) {
       small.doors = false; small.material = 'oak';
       if (small.items) small.items.forEach(i => { if (i.type === 'shelf' || i.type === 'glass') i.type = 'ownShelf'; });
     }
+  }
+  if (s.version === 7) {
+    // Bett: IKEA LURÖY 160×200 mit SKORVA-Mittelbalken
+    s.version = 8;
+    if (s.bed) { s.bed.rost = '1x160'; s.bed.midBeam = true; }
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
