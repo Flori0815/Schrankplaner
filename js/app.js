@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=28';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=28';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=28';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=28';
-import { renderSection, sectionRange } from './sections.js?v=28';
-import { ropeEval } from './bedphys.js?v=28';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=28';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=28';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=29';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=29';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=29';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=29';
+import { renderSection, sectionRange } from './sections.js?v=29';
+import { winchEval, RATIOS } from './bedphys.js?v=29';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=29';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=29';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -132,7 +132,7 @@ function handText(r) {
   if (!r) return '–';
   if (r.slack) return 'Seil lose – Bett von Hand ankippen';
   if (r.noHold) return 'Seil kann nicht halten';
-  return `${kg(r.lift).toFixed(1)} kg hochziehen / ${kg(r.lower).toFixed(1)} kg ablassen`;
+  return `${kg(r.lift).toFixed(1)} kg an der Kurbel (hoch) / ${kg(r.lower).toFixed(1)} kg (runter)`;
 }
 function forceChart(crv, ang, target) {
   const W = 300, H = 150, pad = 28, fin = v => Number.isFinite(v) ? v : 0;
@@ -141,7 +141,7 @@ function forceChart(crv, ang, target) {
   const pl = k => crv.map(p => `${X(p.a)},${Y(fin(kg(p[k])))}`).join(' ');
   let t = `<line x1="${pad}" y1="${Y(0)}" x2="${W - 6}" y2="${Y(0)}" class="zero"/><line x1="${pad}" y1="6" x2="${pad}" y2="${H - 16}" class="ax"/>`;
   for (const a of [0, 30, 60, 90]) t += `<text x="${X(a)}" y="${H - 2}" text-anchor="middle">${a}°</text>`;
-  t += `<text x="2" y="${Y(ymax / 1.08) + 4}">${Math.round(ymax / 1.08)}</text><text x="2" y="${Y(0) + 4}">0</text><text x="${pad + 4}" y="12">kg am Bedienseil</text>`;
+  t += `<text x="2" y="${Y(ymax / 1.08) + 4}">${Math.round(ymax / 1.08)}</text><text x="2" y="${Y(0) + 4}">0</text><text x="${pad + 4}" y="12">kg an der Kurbel</text>`;
   t += `<line x1="${pad}" y1="${Y(target)}" x2="${W - 6}" y2="${Y(target)}" class="zero" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(target) - 3}" text-anchor="end">Ziel ${target} kg</text>`;
   t += `<polyline points="${pl('lift')}" class="ln"/><polyline points="${pl('lower')}" class="ln" style="opacity:.45"/>`;
   const now = evalNow(ang);
@@ -150,29 +150,30 @@ function forceChart(crv, ang, target) {
 }
 
 function bedEl() { return sc.elements.find(e => e.kind === 'bed'); }
-function evalNow(deg) { const e = bedEl(); return e && e.bed && e.bed.rope ? ropeEval(e.bed.phys, e.bed.rope, deg) : null; }
-function ropeFields() {
-  const e = bedEl(); if (!e || !e.bed || !e.bed.rope) return '';
-  const B = e.bed, R = B.rope, ang = +S.view.bedAngle || 0, now = evalNow(ang);
-  return `<b class="info">Seilzug mit Flaschenzug</b>
-    ${num('Seilanschlag am Bett (% der Bettlänge ab Achse)', 'bed.rope.pos', 5)}
-    ${selF('Flaschenzug: tragende Stränge (Übersetzung)', 'bed.rope.n', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16].map(n => [n, `${n}:1${n === R.nNeed ? ' (nötig)' : ''}`]))}
-    ${num('Wirkungsgrad je Rolle', 'bed.rope.eta', 0.01)}
-    ${num('Obere Umlenkrolle hinter Korpusvorderkante (0 = ganz hinten an der Rückwand)', 'bed.rope.pulleyBack', 10)}
-    ${num('Höhe Rollenfach über dem Bettkasten', 'bed.rope.boxH', 5)}${num('Ziel-Zugkraft (kg)', 'bed.rope.target', 0.5)}
+function evalNow(deg) { const e = bedEl(); return e && e.bed && e.bed.winch ? winchEval(e.bed.phys, e.bed.winch, deg) : null; }
+function winchFields() {
+  const e = bedEl(); if (!e || !e.bed || !e.bed.winch) return '';
+  const B = e.bed, R = B.winch, ang = +S.view.bedAngle || 0, now = evalNow(ang);
+  const f = v => Number.isFinite(v) ? kg(v).toFixed(1) : '∞';
+  return `<b class="info">Seilwinde mit Kurbel</b>
+    ${num('Seilanschlag am Bett (% der Bettlänge ab Achse)', 'bed.winch.pos', 5)}
+    ${selF('Getriebe-Untersetzung', 'bed.winch.ratio', RATIOS.map(i => [i, `1:${i}${i === R.iNeed ? ' (nötig)' : ''}`]))}
+    ${num('Wirkungsgrad Getriebe + Lager', 'bed.winch.eta', 0.05)}${num('Wickelwelle Ø', 'bed.winch.drumD', 5)}${num('Kurbelradius', 'bed.winch.crankR', 10)}
+    ${selF('Kurbelöse', 'bed.winch.crank', [['crown', 'vorne in der Zierleiste (Kurbelstange einhängen)'], ['side', 'seitlich in der Abschlusswange']])}
+    ${num('Wickelwelle hinter Korpusvorderkante (0 = ganz hinten)', 'bed.winch.drumBack', 10)}
+    ${num('Höhe Windenfach über dem Bettkasten', 'bed.winch.boxH', 5)}${num('Ziel-Kurbelkraft (kg)', 'bed.winch.target', 0.5)}
     ${forceChart(B.curve, ang, R.target)}
-    <div class="info">Linie kräftig: Bett hochziehen (Reibung gegen dich) · blass: Bett ablassen/halten (Reibung hilft)</div>
+    <div class="info">Linie kräftig: Bett hochkurbeln · blass: herunterkurbeln. Das Getriebe ist selbsthemmend – das Bett bleibt in jeder Stellung stehen.</div>
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
     <span>bei ${Math.round(ang)}°</span><b>${handText(now)}</b>
-    <span>größte Zugkraft hochziehen</span><b class="${kg(R.maxLift) > R.target + 0.05 ? 'warn' : ''}">${Number.isFinite(R.maxLift) ? kg(R.maxLift).toFixed(1) : '∞'} kg</b>
-    <span>größte Haltekraft ablassen</span><b>${Number.isFinite(R.maxLower) ? kg(R.maxLower).toFixed(1) : '∞'} kg</b>
-    <span>Stränge für ${R.target} kg</span><b>${R.nNeed ? `${R.nNeed}:1` : 'nicht erreichbar (Reibung)'}</b>
-    <span>Seilkraft je Bettseil max.</span><b>${Number.isFinite(R.maxW) ? kg(R.maxW / 2).toFixed(0) : '∞'} kg</b>
-    <span>Rollen im Seilweg</span><b>${R.k} (η = ${(+S.bed.rope.eta).toFixed(2)})</b>
-    <span>Weg loser Block (frei)</span><b class="${R.travel > R.freeRun ? 'warn' : ''}">${Math.round(R.travel)} mm (${Math.round(R.freeRun)} mm)</b>
-    <span>Bedienseil-Weg</span><b>${(R.handTravel / 1000).toFixed(1)} m</b>
+    <span>größte Kurbelkraft hoch</span><b class="${kg(R.maxLift) > R.target + 0.05 ? 'warn' : ''}">${f(R.maxLift)} kg</b>
+    <span>größte Kurbelkraft runter</span><b>${f(R.maxLower)} kg</b>
+    <span>Untersetzung für ${R.target} kg</span><b>${R.iNeed ? `1:${R.iNeed}` : 'größer als 1:30'}</b>
+    <span>Seilkraft je Seite max.</span><b>${f(R.maxT)} kg</b><span>Moment an der Welle max.</span><b>${Number.isFinite(R.maxMd) ? Math.round(R.maxMd) : '∞'} Nm</b>
+    <span>Seilweg</span><b>${Math.round(R.travel)} mm</b>
+    <span>Kurbelumdrehungen auf/zu</span><b>${Math.round(R.crankTurns)} (Welle ${R.drumTurns.toFixed(1)})</b>
     ${R.pushTo > 0 ? `<span>von Hand ankippen bis</span><b>${R.pushTo}°</b>` : ''}</div>
-    <div class="info">Je Seite ein Seil an einer Öse oben an der Zarge, über eine Umlenkrolle im Rollenfach unter dem Deckel, dann waagerecht über dem Bettkasten zur Seilwaage am losen Block. Das Bedienseil kommt aus dem festen Block, läuft seitlich aus dem Korpus und über eine Rolle nach unten; feststellen mit Seilklemme.</div>`;
+    <div class="info">Je Seite ein Seil an einer Öse oben an der Zarge, direkt nach oben auf die Wickelwelle im Fach unter dem Deckel (links und rechts eine Trommel). Am freien Ende sitzt das Getriebe; ${R.crank === 'crown' ? 'eine Gelenkwelle führt nach vorn zur Kurbelöse in der Zierleiste – sichtbar ist nur die kleine Öse, die Kurbelstange wird zum Bedienen eingehängt und danach weggestellt.' : 'die Welle geht durch die Seitenwand, die Kurbelöse sitzt außen oben in der Abschlusswange.'}</div>`;
 }
 
 function bedFields() {
@@ -190,7 +191,7 @@ function bedFields() {
     ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
     ${num('Lattenrost höher setzen um', 'bed.raise', 5)}
     ${chk('Rückwand aussteifen (Riegel senkrecht + waagerecht)', 'bed.backStiff')}${S.bed.backStiff !== false ? num('Riegelbreite', 'bed.stiffW', 5) : ''}
-    ${ropeFields()}
+    ${winchFields()}
     <b class="info">Lage Bettkasten (eingeklappt)</b>
     ${chk('Automatisch: Fußende bündig mit Frontoberkante', 'bed.shiftAuto')}${S.bed.shiftAuto === false ? num('Bettkasten nach oben verschieben', 'bed.frameShift', 5) : ''}
     ${num('Matratze kg', 'bed.matKg')}${num('Lattenrost kg (je)', 'bed.rostKg')}
@@ -198,7 +199,7 @@ function bedFields() {
     ${el && el.bed ? `<span>Verschiebung Bettkasten</span><b>${r0(el.bed.shift)} mm (max. ${r0(el.bed.shiftMax)})</b><span>Front steht am Fußende frei über</span><b class="${el.bed.overhang > 50 ? 'warn' : ''}">${r0(el.bed.overhang)} mm</b><span>Achse über Boden / hinter Vorderkante</span><b>${r0(el.bed.axisZ)} / ${r0(el.bed.axisD)} mm</b><span>Bett ausgeklappt über Boden</span><b>${r0(el.bed.floorGap)} mm</b><span>Achse Länge / Gewicht</span><b>${r0(el.bed.rodL)} mm / ${el.bed.rodKg.toFixed(1)} kg</b><span>Liegehöhe</span><b>${r0(el.bed.lieH)} mm</b><span>Einklapptiefe</span><b>${r0(el.bed.closedDepth)} mm</b><span>Bettgewicht ca.</span><b>${r0(el.bed.kg)} kg</b>
     <span>Platz Zarge–Seite je Seite</span><b>${r0(el.bed.mech)} mm</b>${el.bedFronts ? `<span>Bettfronten</span><b>${el.bedFronts.map(r0).join(' / ')}</b>` : ''}
     <span>Ausladung</span><b>${r0(el.bed.openReach)} mm</b>${el.bed.passage !== undefined ? `<span>Durchgang offen</span><b>${r0(el.bed.passage)} mm</b>` : ''}` : ''}</div>
-    <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Hubhilfe: Seilzug mit Flaschenzug (unten). Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
+    <div class="info">Das Bett dreht auf der Stahlachse (fest in den Seitenwänden, Lagerböcke mit Gleitbuchsen am Bettrahmen). Hubhilfe: Seilwinde mit Kurbel (unten). Die Achse muss vor dem Schließen des Korpus mit dem Bett eingesetzt werden.</div>`;
 }
 
 // ---------------- Inspektor ----------------
@@ -584,7 +585,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=28').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=29').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

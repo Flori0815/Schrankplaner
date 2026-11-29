@@ -1,5 +1,5 @@
 // Schnittpläne: (1) zugeschnittene PAX-Fronten (Zierleiste, Wangen-Reststücke), (2) Multiplex-/Rückwandplatten
-import { cutList } from './lists.js?v=28';
+import { cutList } from './lists.js?v=29';
 
 const r = v => Math.round(v);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
