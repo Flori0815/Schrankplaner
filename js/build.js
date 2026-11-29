@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { evalBed, curve, optimize, springGeometry } from './bedphys.js?v=26';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=26';
+import { evalBed, curve, optimize, springGeometry, gasSets, springClash } from './bedphys.js?v=27';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=27';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -820,19 +820,26 @@ function buildZone(s) {
     if (gas.n === undefined) gas.n = 2;
     if (gas.prog === undefined) gas.prog = 1.3;
     const lim = { Ad: [-(D - c - inner.d0) + 40, c - 20], Az: [30 - za, inner.z1 - 60 - za], BY: [yf1 + 15, yf1 + zH - 15], BZ: [Zlow + 15, ZS + L - 150] };
+    // Bettfront in Bettkoordinaten (Federn dürfen nicht hineinschwenken)
+    const cladP = parts.filter(p => p.mat === 'clad');
+    const cladR = cladP.length ? { Y0: Math.min(...cladP.map(p => p.Y0)), Y1: Math.max(...cladP.map(p => p.Y1)), Z0: Math.min(...cladP.map(p => p.Z0)), Z1: Math.max(...cladP.map(p => p.Z1)) } : null;
     if (!gas.tuned && gas.n > 0) {
-      const base = { n: gas.n, prog: gas.prog, Ad: -150, Az: 400, BY: yf1 + zH / 2, BZ: 300, F: 1000, Lext: 600, stroke: 250 };
-      const res = optimize(phys, base, lim);
+      const base = { n: gas.n, prog: gas.prog, F: 1000, Lext: 600, stroke: 250 };
+      for (const k of ['Ad', 'Az', 'BY', 'BZ', 'Ad2', 'Az2', 'BY2', 'BZ2']) delete gas[k];
+      const res = optimize(phys, base, lim, 2500, cladR);
       if (res) Object.assign(gas, res.gas, { tuned: true });
+      else { gas.tuned = true; gas.failed = true; }
+    }
+    if (gas.failed && gas.Ad === undefined && gas.n > 0) {
+      warn('Klappbett: keine Gasfeder-Anlenkung ohne Kollision mit der Front gefunden – Achse höher setzen oder Feder vorgeben', id);
     }
     if (gas.tuned && gas.Ad !== undefined && !gas.fixed) { const sg0 = springGeometry(gas); gas.Lext = sg0.Lmax + 5; gas.stroke = sg0.stroke + 10; }
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
-    const gasC = gas.n > 0 && gas.Lext ? gas : null;
+    const gasC = gas.n > 0 && gas.Lext && gas.Ad !== undefined ? gas : null;
     const crv = curve(phys, gasC, 3), now = evalBed(phys, gasC, th0);
     const gsp = gasC ? springGeometry(gasC) : null;
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
     // Daten für die Auslegung mit vorgegebener Feder (Achse + Anlenkpunkte werden gesucht)
-    const cladP = parts.filter(p => p.mat === 'clad');
     const optGeo = {
       c0: c, za0: za, D, frontT: +b.frontT, doorT: M.doorT, mass, Yc: phys.Yc, Zc: phys.Zc, mClad, gripH: +b.gripH || 1800,
       pts: parts.flatMap(p => [[p.Y0, p.Z0], [p.Y0, p.Z1], [p.Y1, p.Z0], [p.Y1, p.Z1]].map(([Y, Z]) => [Y, Z, p.mat === 'clad'])),
@@ -849,18 +856,23 @@ function buildZone(s) {
       const worst = Math.max(...crv.filter(p => p.a <= 80).map(p => Math.abs(p.Fhand)));   // bei 90° liegt das Bett auf den Füßen
       if (worst > 150) warn(`Klappbett: Handkraft bis ${Math.round(worst / 9.81)} kg am Griff (${(+b.gripH || 1800) / 1000} m) – Gasfedern prüfen`, id);
       if (gsp && (gsp.Lmax > gasC.Lext + 1 || gsp.Lmin < gasC.Lext - gasC.stroke - 1)) warn('Klappbett: Gasfeder-Hub passt nicht zu den Anlenkpunkten – neu auslegen', id);
+      const clash = springClash(gasSets(gasC), cladR, 1);
+      if (clash > 0) warn(gasC.n >= 4 ? 'Klappbett: Gasfedern schwenken in die Bettfront oder berühren sich – neu auslegen' : 'Klappbett: Gasfeder schwenkt in die Bettfront – neu auslegen', id);
       if (gasC.F > 2500) warn(`Klappbett: Gasfeder mit ${Math.round(gasC.F)} N ist sehr stark`, id);
     }
     if (crv[0].Fhand > 0) warn('Klappbett: eingeklappt kippt das Bett nach vorn – Federn zu stark', id);
     if (gasC) {
-      const th = th0 * Math.PI / 180, dB = -gasC.BY * Math.cos(th) + gasC.BZ * Math.sin(th), zB = gasC.BY * Math.sin(th) + gasC.BZ * Math.cos(th);
+      const th = th0 * Math.PI / 180;
       sc.gasLines = sc.gasLines || [];
-      for (const xx of [-xS, xS]) {
-        const A = toW(fr, u0 + Wd / 2 + xx, da + gasC.Ad), Bp = toW(fr, u0 + Wd / 2 + xx, da + dB);
-        sc.gasLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + gasC.Az], b: [Bp[0], Bp[1], za + zB] });
+      for (const st of gasSets(gasC)) {
+        const dB = -st.BY * Math.cos(th) + st.BZ * Math.sin(th), zB = st.BY * Math.sin(th) + st.BZ * Math.cos(th);
+        for (const xx of [-xS, xS]) {
+          const A = toW(fr, u0 + Wd / 2 + xx, da + st.Ad), Bp = toW(fr, u0 + Wd / 2 + xx, da + dB);
+          sc.gasLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + st.Az], b: [Bp[0], Bp[1], za + zB] });
+        }
       }
     }
-    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, gas: gasC ? { ...gasC, xs: [-xS, xS] } : null, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
+    sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, gas: gasC ? { ...gasC, xs: [-xS, xS], sets: gasSets(gasC) } : null, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
     const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
     for (const p of parts) {
@@ -897,7 +909,7 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Rundstahl blank (massiv) Ø${b.rodD} mm, Länge ${Math.round(rodL)} mm (Achse, je 12 mm in Sacklöchern der Seitenwände) – ca. ${rodKg.toFixed(1)} kg`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Gleitlagerbuchse Ø${b.rodD} mm (Bronze/Kunststoff) für Lagerböcke`, art: '', qty: 2 });
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
-    if (gasC) sc.buy.push({ group: 'Klappbett', name: `Gasdruckfeder ${Math.round(gasC.F)} N (progressiv ca. ${gasC.prog}), Ausfahrlänge ${Math.round(gasC.Lext)} mm, Hub ${Math.round(gasC.stroke)} mm, mit Gelenkaugen – je Seite eine`, art: '', qty: gasC.n });
+    if (gasC) sc.buy.push({ group: 'Klappbett', name: `Gasdruckfeder ${Math.round(gasC.F)} N (progressiv ca. ${gasC.prog}), Ausfahrlänge ${Math.round(gasC.Lext)} mm, Hub ${Math.round(gasC.stroke)} mm, mit Gelenkaugen – je Seite ${gasC.n >= 4 ? 'zwei (getrennte Anlenkpunkte)' : 'eine'}`, art: '', qty: gasC.n });
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });
     sc.buy.push({ group: 'Klappbett', name: `Fuß/Gleiter am Fußende, Höhe ${Math.max(0, Math.round(floorGap))} mm`, art: '', qty: 2 });

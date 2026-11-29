@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=26';
-import { CAT, catOf } from './sections.js?v=26';
+import { MAT, profileParts } from './svg2d.js?v=27';
+import { CAT, catOf } from './sections.js?v=27';
 
 export class View3D {
   constructor(el, onPick) {
@@ -175,11 +175,11 @@ export class View3D {
       piv.add(legs); piv.userData.legs = legs;
       grp.add(piv); this.root.add(grp); this.beds.push(piv);
       // Gasdruckfedern: Zylinder (Körper + Kolbenstange) zwischen Schrank- und Bettpunkt
-      if (bed.gas) for (const x of bed.gas.xs) {
+      if (bed.gas) for (const st of bed.gas.sets || [bed.gas]) for (const x of bed.gas.xs) {
         const body = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 1, 16), this.mat('#374151', { metalness: 0.6, roughness: 0.4 }));
         const rod = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 1, 12), this.mat('#d1d5db', { metalness: 0.9, roughness: 0.2 }));
         grp.add(body); grp.add(rod);
-        this.springs.push({ body, rod, x: bed.uc + x, A: [bed.dp + bed.gas.Ad, bed.hp + bed.gas.Az], B: [bed.gas.BY, bed.gas.BZ], hp: bed.hp, dp: bed.dp, stroke: bed.gas.stroke });
+        this.springs.push({ body, rod, x: bed.uc + x, A: [bed.dp + st.Ad, bed.hp + st.Az], B: [st.BY, st.BZ], hp: bed.hp, dp: bed.dp, stroke: bed.gas.stroke });
       }
       if (bed.id === selId) {
         selBox = selBox || new THREE.Box3();
