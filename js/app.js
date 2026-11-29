@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=40';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=40';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=40';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=40';
-import { renderSection, sectionRange } from './sections.js?v=40';
-import { liftEval } from './bedphys.js?v=40';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=40';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=40';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=41';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=41';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=41';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=41';
+import { renderSection, sectionRange } from './sections.js?v=41';
+import { liftEval } from './bedphys.js?v=41';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=41';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=41';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -99,7 +99,11 @@ function cornerFields(sd) {
   const K = sd === 'left' ? 'L' : 'R', ty = S.corners[sd];
   const cornerOpts = [['L', 'L-Eck (2 Türen, wie PAX Eckanbau)'], ['blindBack', 'Blindeck – Hauptwand läuft durch'], ['dock', 'Flanke angestellt (vollständiger Korpus vor Blindeck)'], ['blindFlank', 'Blindeck – Flanke läuft durch'], ['none', 'Stoß ohne Eckkorpus']];
   let h = `<div class="run"><h4>Ecke ${sd === 'left' ? 'links' : 'rechts'}</h4>${selF('Variante', `corners.${sd}`, cornerOpts)}`;
-  if (ty === 'L') h += num('Öffnung L-Eck (Tür + Fugen)', `corners.open${K}`);
+  if (ty === 'L') {
+    h += num('Öffnung L-Eck (Tür + Fugen)', `corners.open${K}`);
+    h += selF('Hauptwand-Schenkel', `corners.stdW${K}`, [[0, 'aus Flankentiefe + Öffnung'], [1000, 'PAX 100 (innen 964 – IKEA-Böden passen)'], [750, 'PAX 75 (innen 714)'], [500, 'PAX 50 (innen 464)']]);
+    if (+S.corners['stdW' + K] > 0) h += `<div class="info">Die Flankentiefe ergibt sich aus Schenkel − Öffnung (${+S.corners['stdW' + K] - +(S.corners['open' + K] || 525)} mm), wenn „Tiefe an Türraster anpassen“ aktiv ist.</div>`;
+  }
   else {
     h += num(ty === 'dock' ? 'Abstand Flanke ↔ Korpus Hauptwand (0 = direkt)' : 'Passleiste: Abstand Flanke ↔ Front Hauptwand', `corners.filler${K}`);
     if (ty !== 'none') h += num('Öffnung Blindeck', `corners.blindOpen${K}`);
@@ -264,7 +268,11 @@ function renderInspector() {
       h += selF('Typ', `${p}.type`, [['pax', 'PAX-Raster (KOMPLEMENT passt)'], ['custom', 'Sonderbreite (Eigenbau-Innenleben)']]);
       h += selF('Werkstoff Korpus', `${p}.material`, [['mpx', 'Multiplex Birke'], ['oak', 'Eiche massiv (Einleger aus Eiche)']]);
       if (sec.type === 'pax') h += selF('Breite', `${p}.size`, [[50, '50 cm'], [75, '75 cm'], [100, '100 cm']]);
-      else h += `<div class="f"><label>Außenbreite</label><input type="number" data-path="${p}.outer" data-outer="1" value="${r0(el.u1 - el.u0)}"></div>` + num('Innenbreite', `${p}.innerW`);
+      else {
+        h += chk('Breite füllt den Rest der Zeile', `${p}.fill`);
+        if (!sec.fill) h += `<div class="f"><label>Außenbreite</label><input type="number" data-path="${p}.outer" data-outer="1" value="${r0(el.u1 - el.u0)}"></div>` + num('Innenbreite', `${p}.innerW`);
+        else h += `<div class="kv"><span>Breite (aus Rest)</span><b>${r0(el.u1 - el.u0)} außen / ${r0(sec.innerW)} innen</b></div>`;
+      }
       h += chk('Türen', `${p}.doors`);
       if (sec.doors && el.doorLayout.length % 2 === 1 && !(sec.type === 'pax' && sec.size === 100)) h += selF(sec.size === 75 ? '50er Tür' : 'Anschlag', `${p}.hinge`, [['L', 'links'], ['R', 'rechts']]);
       if (sec.type === 'custom') {
@@ -656,7 +664,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=40').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=41').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

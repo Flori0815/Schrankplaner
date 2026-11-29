@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=40';
-import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=40';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=41';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=41';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -129,7 +129,8 @@ export function cornerExt(s, side) {
   const C = cornerCfg(s, side), type = C.type;
   const Db = s.runs.back.depth, Df = s.runs[side].depth;
   switch (type) {
-    case 'L': return { back: Df + C.open, flank: Db + C.open };
+    // L-Eck: Hauptwand-Schenkel wahlweise auf PAX-Standardbreite (innen wie PAX → IKEA-Böden passen ohne Sägen)
+    case 'L': return { back: C.stdW > 0 ? C.stdW : Df + C.open, flank: Db + C.open };
     // Türöffnung des Blindecks beginnt frühestens an der Frontebene der Flanke (Korpus + Türstärke)
     case 'blindBack': case 'dock': return { back: Df + Math.max(C.filler, s.mat.doorT) + blindOpen(s, side), flank: Db + C.filler };
     case 'blindFlank': return { back: Df + C.filler, flank: Db + C.filler + blindOpen(s, side) };
@@ -144,7 +145,7 @@ export function cornerCfg(s, side) {
   const c = s.corners, k = side === 'left' ? 'L' : 'R';
   const pick = key => (c[key + k] !== undefined && c[key + k] !== '' ? +c[key + k] : +c[key]);
   const items = Array.isArray(c['items' + k]) ? c['items' + k].filter(i => i && (i.type === 'shelf' || i.type === 'rod')).map(i => ({ type: i.type, z: +i.z })) : null;
-  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen'), adapt: c['adapt' + k] !== undefined ? !!c['adapt' + k] : false, items };
+  return { ...c, type: c[side], filler: pick('filler'), open: pick('open'), shelves: pick('shelves'), blindOpen: pick('blindOpen'), stdW: +(c['stdW' + k] || 0), adapt: c['adapt' + k] !== undefined ? !!c['adapt' + k] : false, items };
 }
 
 // Innenleben Eckkorpus: frei gesetzte Böden/Stangen (Höhe = Oberkante Boden bzw. Stangenachse über Boden)
@@ -208,6 +209,14 @@ export function normalize(s) {
     const R = s.runs[side];
     if (!R.fitGrid || !['L', 'blindBack', 'blindFlank', 'dock'].includes(s.corners[side])) continue;
     const max = +R.maxDepth || 580;
+    const stdW = +(s.corners['stdW' + (side === 'left' ? 'L' : 'R')] || 0);
+    if (s.corners[side] === 'L' && stdW > 0) {
+      // L-Eck mit Standardbreite: Flankentiefe = Schenkel − Öffnung (Frontenraster des Ecks)
+      const open = +(s.corners['open' + (side === 'left' ? 'L' : 'R')] || s.corners.open || 525);
+      R.depth = Math.round(Math.min(max, stdW - open) * 10) / 10;
+      R.fitInfo = { mid: null, grid: 'L-Eck ' + stdW };
+      continue;
+    }
     R.depth = max;
     const [a, b] = runRange(zoneState(s), 'back');
     const gapSum = s.runs.back.sections.reduce((t, x) => t + Math.max(0, +x.gap || 0), 0);
@@ -216,6 +225,15 @@ export function normalize(s) {
     if (dep < 300) dep = max - (Math.ceil(mid / 250 - 1e-6) * 250 - mid);
     R.depth = Math.round(dep * 10) / 10;
     R.fitInfo = { mid: mid + (max - R.depth), grid: (mid + max - R.depth) % 500 < 1 ? 500 : 250 };
+  }
+  // Sonderelement „füllt Rest“: Innenbreite aus dem freien Platz der Zeile
+  for (const k of RUN_KEYS) {
+    const secs = s.runs[k].sections, fills = secs.filter(x => x.type === 'custom' && x.fill);
+    if (!fills.length) continue;
+    const [a, b] = runRange(zoneState(s), k);
+    const fixed = secs.filter(x => !(x.type === 'custom' && x.fill)).reduce((t, x) => t + sectionWidth(s, x), 0) + secs.reduce((t, x) => t + Math.max(0, +x.gap || 0), 0);
+    const each = (b - a - fixed) / fills.length;
+    for (const f of fills) f.innerW = Math.max(100, Math.floor((each - 2 * s.mat.t) * 2) / 2);
   }
   for (const k of RUN_KEYS) for (const sec of s.runs[k].sections) {
     if (sec.type === 'pax' || sec.type === 'custom') {
