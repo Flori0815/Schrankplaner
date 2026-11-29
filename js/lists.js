@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=20';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=22';
 
 const r = v => Math.round(v);
 
@@ -14,6 +14,7 @@ export function cutList(sc) {
     const rest = ext.filter((_, i) => i !== ti).sort((a, c) => c - a);
     const mat = MATNAME[b.mat] || 'Multiplex Birke';
     let L = r(rest[0]), W = r(rest[1]), name = b.cut.name, notch = null;
+    if (b.cutDims) { L = r(b.cutDims.L); W = r(b.cutDims.W); }
     if (b.lshape) {   // L-Teil: Hauptteil + angeformte Ecke
       W = r(rest[1] + b.lshape.addW);
       notch = { len: r(L - b.lshape.earLen), w: r(b.lshape.addW) };

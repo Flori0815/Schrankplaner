@@ -1,10 +1,10 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=20';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=20';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=20';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=20';
-import { renderSection, sectionRange } from './sections.js?v=20';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=20';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=20';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=22';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=22';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=22';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=22';
+import { renderSection, sectionRange } from './sections.js?v=22';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=22';
+import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=22';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -140,6 +140,7 @@ function bedFields() {
     ${num('Achse Ø', 'bed.rodD')}${num('Achse hinter Korpusvorderkante', 'bed.axisInset')}
     ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
     ${num('Lattenrost höher setzen um', 'bed.raise', 5)}
+    ${chk('Rückwand aussteifen (Riegel senkrecht + waagerecht)', 'bed.backStiff')}${S.bed.backStiff !== false ? num('Riegelbreite', 'bed.stiffW', 5) : ''}
     <b class="info">Lage Bettkasten (eingeklappt)</b>
     ${chk('Automatisch: Fußende bündig mit Frontoberkante', 'bed.shiftAuto')}${S.bed.shiftAuto === false ? num('Bettkasten nach oben verschieben', 'bed.frameShift', 5) : ''}
     ${num('Matratze kg', 'bed.matKg')}${num('Lattenrost kg (je)', 'bed.rostKg')}
@@ -497,7 +498,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=20').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=22').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };

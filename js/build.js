@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=20';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=22';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -383,7 +383,7 @@ function sweepCheck(sc) {
         lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y);
       }
     }
-    const fixed = sc.boxes.filter(b => !b.bedPart && b.kind !== 'rod' && b.max[0] > lo[0] && b.min[0] < hi[0] && b.max[1] > lo[1] && b.min[1] < hi[1]);
+    const fixed = sc.boxes.filter(b => !b.bedPart && b.kind !== 'rod' && !b.stiff && b.max[0] > lo[0] && b.min[0] < hi[0] && b.max[1] > lo[1] && b.min[1] < hi[1]);
     const found = new Set();
     for (const [x, y, z, p, deg] of W) {
       if (z < -0.5) { found.add('Boden'); continue; }
@@ -449,6 +449,13 @@ function buildZone(s) {
     add([Math.min(a[0], b[0]), Math.min(a[1], b[1]), z0], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), z1], { views: [fr.key], ...o });
   };
   const cut = (name, T) => ({ name, t: T });
+  // schräg liegendes Teil in der Ebene u-z eines Laufs (Polygon mit 4 Ecken, Tiefe d0..d1)
+  const prism = (fr, poly, d0, d1, o) => {
+    const corners = [];
+    for (const dd of [d0, d1]) for (const [u, z] of poly) { const w = toW(fr, u, dd); corners.push([w[0], w[1], z]); }
+    const mn = [0, 1, 2].map(k => Math.min(...corners.map(c => c[k]))), mx = [0, 1, 2].map(k => Math.max(...corners.map(c => c[k])));
+    add(mn, mx, { views: [fr.key], corners, prism: true, rotPlane: 'uz', bedView: fr.key, ...o });
+  };
   // IKEA KOMPLEMENT Regalboden, der in eine Öffnung passt (Breite ≤ verfügbar, Tiefe ≤ verfügbar)
   function ikeaShelf(avW, avD) {
     for (const dk of [58, 35]) {
@@ -694,6 +701,31 @@ function buildZone(s) {
     const sbR = Math.hypot(rr + 30, rr + 12) + 8, sb1 = za - 15;
     if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - sbR - t, da - sbR, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
     const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
+    // Aussteifung der Rückwand: je ein senkrechter und ein waagerechter Riegel innen auf der Rückwand
+    // (mittig überblattet); Diagonalsteifigkeit kommt aus der Rückwand. Riegeldicke wird bei der
+    // Bettschranktiefe nicht berücksichtigt (Matratze gibt nach).
+    let stiffD = 0;
+    if (b.backStiff !== false) {
+      const sw = +b.stiffW || 100, sT = +b.stiffT || 18;
+      const d0s = gi + bt, d1s = d0s + sT;
+      const ua = inner.u0, ub = inner.u1, za0 = railH, zb = Hc - t;
+      const Wi = ub - ua, Hi = zb - za0;
+      // Lage des senkrechten Riegels: auf der Teilung der Rückwand (wie im Plattenplan), sonst mittig
+      const Wb = Wd - 2 * t + 2 * g - 2, Hb = Hc - t - railH + 2 * g - 2;
+      const SW = +s.cut.sheetW, SH = +s.cut.sheetH;
+      const lng = Math.max(Wb, Hb), sht = Math.min(Wb, Hb), widthIsLong = Wb >= Hb;
+      let best = null;
+      for (const [a2, b2, longFirst] of [[lng, sht, true], [sht, lng, false]]) {
+        const na = Math.ceil(a2 / SW), nb = Math.ceil(b2 / SH);
+        if (!best || na * nb < best.n) { const nLong = longFirst ? na : nb, nShort = longFirst ? nb : na; best = { n: na * nb, nW: widthIsLong ? nLong : nShort, nH: widthIsLong ? nShort : nLong }; }
+      }
+      const vPos = best.nW > 1 ? [...Array(best.nW - 1)].map((_, k) => ua + (k + 1) * Wi / best.nW) : [ua + Wi / 2];
+      const hPos = best.nH > 1 ? [...Array(best.nH - 1)].map((_, k) => za0 + (k + 1) * Hi / best.nH) : [za0 + Hi / 2];
+      const o2 = { mat: 'mpx', elemId: id, stiff: true };
+      for (const uj of vPos) boxR(fr, uj - sw / 2, uj + sw / 2, za0, zb, d0s, d1s, { ...o2, cut: cut('Bettschrank: Riegel senkrecht (Rückwand, überblattet)', sT) });
+      for (const zj of hPos) boxR(fr, ua, ub, zj - sw / 2, zj + sw / 2, d0s, d1s, { ...o2, cut: cut('Bettschrank: Riegel waagerecht (Rückwand, überblattet)', sT) });
+      stiffD = 0;   // Riegeldicke bewusst nicht berücksichtigt
+    }
     el.inner = inner;
     // Stahlachse (fest in den Seitenwänden, Sacklöcher 12 mm)
     const rodL = Wd - 2 * t + 24;
@@ -782,7 +814,7 @@ function buildZone(s) {
     if (clad && el.bed.overhang > 50) warn(`Klappbett: Front steht am Fußende ${Math.round(el.bed.overhang)} mm frei über den Bettkasten – nicht als Tritt belasten`, id);
     sc.buy.push({ group: 'Holz', name: `Auflageleiste 24×${Math.round(yr - yf1)} mm, Länge ${Math.round(L - 2 * ft)} mm`, art: '', qty: b.rost === '2x80' ? 3 : 2 });
     // Prüfungen
-    const freeD = da - inner.d0;
+    const freeD = da - inner.d0 - stiffD;
     if (ytop + 10 > freeD) warn(`Klappbett: eingeklappt ${Math.round(ytop + c)} mm tief ab Vorderkante, nur ${Math.round(D - inner.d0)} mm frei`, id);
     if (za + ZS + L + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(za + ZS + L)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
     let maxR = 0;

@@ -77,6 +77,8 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
+      backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
+      stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
       frameT: 18, frameH: 180, frontT: 15,
       mechClear: 25,           // seitlicher Platz Zarge–Schrankseite (Lagerböcke)

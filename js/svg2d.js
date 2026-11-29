@@ -1,5 +1,5 @@
-import { INTERIOR } from './catalog.js?v=20';
-import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=20';
+import { INTERIOR } from './catalog.js?v=22';
+import { WALLS, WALL_NAMES, wallLen, roomGeo } from './build.js?v=22';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const MAT = {
@@ -7,6 +7,14 @@ export const MAT = {
   crown: ['#dcc08f', '#7d6238'], bedfront: ['#dcc093', '#7d6238'], rost: ['#c49a5c', '#7d5a2a'], mattress: ['#e7ecf2', '#9aa6b4'],
 };
 const f1 = v => Math.round(v);
+function hull2(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of [...p].reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
 
 // Profil-Details einer Front (lokal: a entlang Breite, b entlang Höhe, z nach außen)
 export function profileParts(prof, w, h) {
@@ -124,6 +132,11 @@ export function renderFront(s, sc, selId, mode) {
         continue;
       }
       const c = b.color ? [b.color, '#777'] : (MAT[b.mat] || MAT.mpx);
+      if (b.prism) {   // schräges Teil in der Wandebene als Polygon
+        const pts = hull2(b.corners.map(q => [proj(s, key, q[0], q[1])[0], -q[2]]));
+        g += `<polygon points="${pts.map(q => q.join(',')).join(' ')}" fill="${c[0]}" stroke="${c[1]}" stroke-width="3" data-id="${b.elemId}"/>`;
+        continue;
+      }
       g += `<rect x="${p.u0}" y="${-p.z1}" width="${p.u1 - p.u0}" height="${p.z1 - p.z0}" fill="${c[0]}" stroke="${c[1]}" stroke-width="3" data-id="${b.elemId}"/>`;
       if (b.profile) g += profileSVG(b.profile, p.u0, -p.z1, p.u1 - p.u0, p.z1 - p.z0);
     }
