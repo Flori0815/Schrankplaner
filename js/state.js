@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 13,
+    version: 14,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -60,12 +60,13 @@ export function defaultState() {
       shelves: 4,              // Böden im Eckkorpus
       fillerL: 30, fillerR: 30, openL: 525, openR: 525, shelvesL: 4, shelvesR: 4,   // je Ecke
       adaptL: true, adaptR: true,   // Flanke angestellt: Hauptwand-Korpus anpassen
+      stdWL: 1000, stdWR: 0,        // L-Eck: Hauptwand-Schenkel auf PAX-Breite (0 = aus Flankentiefe + Öffnung)
     },
     runs: {
       left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, endCladding: true, sections: [] },
       back:  { depth: 580, align: 'start', autoFiller: true, sections: [
         { id: uid(), type: 'pax', size: 100, doors: true, hinge: 'L', preset: 'shirts' },
-        { id: uid(), type: 'pax', size: 50, doors: false, hinge: 'R', material: 'oak', preset: 'shelves' },   // offenes Regal aus Eiche
+        { id: uid(), type: 'custom', innerW: 464, fill: true, doors: false, hinge: 'R', material: 'oak', preset: 'shelves' },   // offenes Regal aus Eiche, füllt den Rest
       ] },
       right: { depth: 580, align: 'start', autoFiller: false, endCladding: true, sections: [
         { id: uid(), type: 'bed' },
@@ -116,7 +117,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -178,6 +179,17 @@ export function migrate(s) {
     // Rolladenmotor statt Linearantrieb; Sockelhöhe als Parameter
     s.version = 13;
     if (s.bed) delete s.bed.lift;
+  }
+  if (s.version === 13) {
+    // Finale Aufteilung Hauptwand: L-Eck links auf PAX 100, offenes Eichenregal füllt den Rest
+    s.version = 14;
+    if (s.corners && s.corners.left === 'L' && s.corners.stdWL === undefined) s.corners.stdWL = 1000;
+    for (const sec of (s.runs && s.runs.back && s.runs.back.sections) || []) {
+      if (sec.material === 'oak' && !sec.doors && (sec.type === 'pax' || sec.type === 'custom')) {
+        if (sec.type === 'pax') { sec.innerW = s.pax.innerW[sec.size] || 464; sec.type = 'custom'; }
+        sec.fill = true;
+      }
+    }
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
