@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=35';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=35';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=35';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=35';
-import { renderSection, sectionRange } from './sections.js?v=35';
-import { liftEval } from './bedphys.js?v=35';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=35';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=35';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=37';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=37';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=37';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=37';
+import { renderSection, sectionRange } from './sections.js?v=37';
+import { liftEval } from './bedphys.js?v=37';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=37';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=37';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -105,7 +105,17 @@ function cornerFields(sd) {
     if (ty !== 'none') h += num('Öffnung Blindeck', `corners.blindOpen${K}`);
     if (ty === 'dock') h += chk('Hauptwand-Korpus anpassen (Deckel/Boden mit Ecke, Wandseite tiefer)', `corners.adapt${K}`) + '<div class="info">Die Seitenwand der Flanke schließt den Hauptwand-Korpus; hinter der Flanke gibt es keine Eckblende.</div>';
   }
-  if (ty !== 'none') h += num('Böden im Eckkorpus', `corners.shelves${K}`);
+  if (ty !== 'none') {
+    const items = S.corners['items' + K];
+    if (!Array.isArray(items) || !items.length) h += num('Böden im Eckkorpus (gleichmäßig)', `corners.shelves${K}`);
+    else {
+      h += '<b class="info">Innenleben (Höhe über Boden: Boden = Oberkante, Stange = Achse)</b>';
+      items.forEach((it, j) => {
+        h += `<div class="f"><label>${it.type === 'rod' ? 'Stange' : 'Boden'} ${j + 1}</label><span><input type="number" step="32" value="${Math.round(it.z)}" data-path="corners.items${K}.${j}.z" style="width:80px"> mm <button class="mini" data-act="citem-del" data-k="${K}" data-j="${j}">✕</button></span></div>`;
+      });
+    }
+    h += `<div class="addrow"><button class="mini" data-act="citem-add" data-k="${K}" data-type="shelf">+ Boden</button><button class="mini" data-act="citem-add" data-k="${K}" data-type="rod">+ Stange</button>${Array.isArray(items) && items.length ? `<button class="mini" data-act="citem-even" data-k="${K}">gleichmäßig verteilen</button><button class="mini ghost" data-act="citem-reset" data-k="${K}">zurück auf n Böden</button>` : ''}</div>`;
+  }
   return h + '</div>';
 }
 
@@ -557,6 +567,40 @@ document.addEventListener('click', e => {
       const e = bedEl(); if (!e || !e.bed.lift) return;
       Object.assign(S.bed.lift, e.bed.lift.disp, { auto: false }); break;
     }
+    case 'citem-add': case 'citem-even': case 'citem-del': case 'citem-reset': {
+      const K = b.dataset.k, key = 'items' + K, d = sc.d;
+      const zI0 = d.plinth + d.t, zI1 = d.Htot - d.t;
+      if (a === 'citem-reset') { delete S.corners[key]; break; }
+      let items = Array.isArray(S.corners[key]) ? S.corners[key] : null, fresh = false;
+      if (!items || !items.length) {   // aus den bisherigen n Böden übernehmen
+        const n = Math.max(0, +S.corners['shelves' + K] || 0);
+        items = Array.from({ length: n }, (_, i) => ({ type: 'shelf', z: Math.round(zI0 + (i + 1) * (zI1 - zI0) / (n + 1)) }));
+        fresh = true;
+      }
+      if (a === 'citem-del') items.splice(+b.dataset.j, 1);
+      if (a === 'citem-add') {
+        const zs = [zI0, ...items.map(i => i.z).sort((x, y) => x - y), zI1];
+        let bi = zs.length - 1;   // größte Lücke, bei Gleichstand die oberste
+        for (let i = zs.length - 1; i >= 1; i--) if (zs[i] - zs[i - 1] > zs[bi] - zs[bi - 1] + 1) bi = i;
+        if (b.dataset.type === 'rod') {
+          if (fresh || items.every(i => i.type === 'shelf') && zs[bi] - zs[bi - 1] < 800) {
+            // Stange oben unter den Deckel, Böden im Hängebereich darunter entfernen
+            const zr = Math.round(zI1 - 60);
+            items = items.filter(i => i.z < zr - 1000 || i.z > zr + 40);
+            items.push({ type: 'rod', z: zr });
+          } else items.push({ type: 'rod', z: Math.round(zs[bi] - 60) });
+        } else items.push({ type: 'shelf', z: Math.round((zs[bi] + zs[bi - 1]) / 2) });
+      }
+      if (a === 'citem-even' && items.length) {
+        // Abstände gewichtet: unter einer Stange mehr Platz (Hängehöhe) als unter einem Boden
+        items.sort((x, y) => x.z - y.z);
+        const w = items.map(i => i.type === 'rod' ? 2.5 : 1), sum = w.reduce((x, y) => x + y, 0) + 0.4;
+        let acc = 0;
+        items.forEach((it, i) => { acc += w[i]; it.z = Math.round(zI0 + acc / sum * (zI1 - zI0)) - (it.type === 'rod' ? 0 : 0); });
+      }
+      items.sort((x, y) => x.z - y.z);
+      S.corners[key] = items; break;
+    }
     case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
@@ -612,7 +656,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=35').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=37').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
