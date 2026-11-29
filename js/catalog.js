@@ -49,7 +49,7 @@ export const INTERIOR = {
 };
 
 export const BED_DEFAULT_SHOP = {
-  mech: 'Klappbett-Beschlag vertikal (Gasdruckfedern) – nach Bettgewicht auswählen',
+  mech: 'Klappbett: Seilzug mit Flaschenzug – nach Bettgewicht auslegen',
   leg: 'Klappfuß / Bettfußleiste für Schrankbett (Paar)',
   straps: 'Matratzenhaltegurte (Paar)',
 };
@@ -73,7 +73,12 @@ export const PRICE_DEFAULTS = [
   { art: '002.263.15', price: 1.99, src: 'IKEA regulär' },
   // Klappbett
   { re: /^Fuß\/Gleiter am Fußende/, price: 2.5, src: 'Schätzung Möbelgleiter' },
-  { re: /^Gasdruckfeder/, price: 32.5, src: 'Schätzung Fachhandel (je Feder, Paar ca. 65 €)' },
+  { re: /^Seil Ø6/, price: 35, src: 'Schätzung (Dyneema/Polyester ca. 2–3 €/m)' },
+  { re: /^Flaschenzug/, price: 60, src: 'Schätzung Segelbedarf (Blockpaar kugelgelagert)' },
+  { re: /^Umlenkrolle/, price: 9, src: 'Schätzung je Rolle' },
+  { re: /^Seilanschlag/, price: 3, src: 'Schätzung' },
+  { re: /^Seilwaage/, price: 12, src: 'Schätzung' },
+  { re: /^Seilklemme/, price: 15, src: 'Schätzung' },
   { re: /^Gleitlagerbuchse/, price: 4.5, src: 'Schätzung (igus/Sinterbronze)' },
   { re: /^Lattenrost 160×200/, price: 50, src: 'IKEA LURÖY 160×200' },
   { re: /^Lattenrost 80×200/, price: 42.5, src: 'abgeleitet: halber Preis Rollrost 160×200' },

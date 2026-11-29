@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 8,
+    version: 9,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -77,9 +77,9 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
-      gripH: 1800,             // Griffhöhe des Bedieners (eingeklappt)
-      gas: { n: 2, prog: 1.3 }, // Gasdruckfedern (werden automatisch ausgelegt)
-      gasSpec: { F: 1500, stroke: 250, Lext: 600 },   // vorgegebene Feder für die Auslegung von Achse + Anlenkung
+      // Seilzug: je Seite ein Seil am Bettkasten, oben über Umlenkrollen zum Flaschenzug über dem Bettkasten,
+      // Bedienseil seitlich aus dem Korpus und über eine Rolle nach unten
+      rope: { pos: 50, n: 6, eta: 0.95, pulleyBack: 0, boxH: 100, target: 5 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
@@ -114,7 +114,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -151,6 +151,11 @@ export function migrate(s) {
     // Bett: IKEA LURÖY 160×200 mit SKORVA-Mittelbalken
     s.version = 8;
     if (s.bed) { s.bed.rost = '1x160'; s.bed.midBeam = true; }
+  }
+  if (s.version === 8) {
+    // Gasdruckfedern entfallen, stattdessen Seilzug mit Flaschenzug
+    s.version = 9;
+    if (s.bed) for (const k of ['gas', 'gasSpec', 'gasOptMsg', 'gasOptOk', 'gripH']) delete s.bed[k];
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
