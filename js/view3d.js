@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MAT, profileParts } from './svg2d.js?v=20';
-import { CAT, catOf } from './sections.js?v=20';
+import { MAT, profileParts } from './svg2d.js?v=21';
+import { CAT, catOf } from './sections.js?v=21';
 
 export class View3D {
   constructor(el, onPick) {
@@ -101,6 +101,16 @@ export class View3D {
     for (const b of sc.boxes) {
       if (b.bedPart) continue;
       const sx = b.max[0] - b.min[0], sy = b.max[2] - b.min[2], sz = b.max[1] - b.min[1];
+      if (b.prism) {   // schräges Teil: Prisma aus 8 Ecken (4 vorn, 4 hinten)
+        const C = b.corners, idx = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0];
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(C.flatMap(c => [c[0], c[2], c[1]]), 3));
+        geo.setIndex(idx); geo.computeVertexNormals();
+        const color = this.catColors ? CAT[catOf(b)].c : (b.color || (MAT[b.mat] || MAT.mpx)[0]);
+        const m = new THREE.Mesh(geo, this.mat(color, { side: THREE.DoubleSide })); m.userData.elemId = b.elemId;
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), this.edgeMat || (this.edgeMat = new THREE.LineBasicMaterial({ color: 0x5a4a33, transparent: true, opacity: 0.35 }))));
+        this.root.add(m); continue;
+      }
       if (b.kind === 'rod') {   // Stahlachse als Zylinder
         const alongX = sx > sz, len = alongX ? sx : sz, rad = sy / 2;
         const cy = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, len, 24), this.steelMat || (this.steelMat = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: 0.85, roughness: 0.35 })));

@@ -1,6 +1,6 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=20';
+import { INTERIOR, DOOR_STYLES } from './catalog.js?v=21';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -88,7 +88,7 @@ export function bedAirGap(b) { return b.rost === '1x160' && b.midBeam !== false 
 
 export function bedMinDepth(s) {
   const b = s.bed;
-  const inside = b.frontT + bedAirGap(b) + (+b.raise || 0) + b.rostH + b.matH;
+  const inside = b.frontT + bedAirGap(b) + (+b.raise || 0) + b.rostH + b.matH + (b.backStiff !== false ? +b.stiffT || 18 : 0);
   return Math.ceil((inside + s.mat.grooveInset + s.mat.backT + 10) / 5) * 5;
 }
 
@@ -449,6 +449,13 @@ function buildZone(s) {
     add([Math.min(a[0], b[0]), Math.min(a[1], b[1]), z0], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), z1], { views: [fr.key], ...o });
   };
   const cut = (name, T) => ({ name, t: T });
+  // schräg liegendes Teil in der Ebene u-z eines Laufs (Polygon mit 4 Ecken, Tiefe d0..d1)
+  const prism = (fr, poly, d0, d1, o) => {
+    const corners = [];
+    for (const dd of [d0, d1]) for (const [u, z] of poly) { const w = toW(fr, u, dd); corners.push([w[0], w[1], z]); }
+    const mn = [0, 1, 2].map(k => Math.min(...corners.map(c => c[k]))), mx = [0, 1, 2].map(k => Math.max(...corners.map(c => c[k])));
+    add(mn, mx, { views: [fr.key], corners, prism: true, rotPlane: 'uz', bedView: fr.key, ...o });
+  };
   // IKEA KOMPLEMENT Regalboden, der in eine Öffnung passt (Breite ≤ verfügbar, Tiefe ≤ verfügbar)
   function ikeaShelf(avW, avD) {
     for (const dk of [58, 35]) {
@@ -694,6 +701,51 @@ function buildZone(s) {
     const sbR = Math.hypot(rr + 30, rr + 12) + 8, sb1 = za - 15;
     if (sb1 > 20) boxR(fr, u0 + t, u0 + Wd - t, 0, sb1, da - sbR - t, da - sbR, { ...o, cut: cut('Bettschrank: Sockelblende zurückgesetzt', t) });
     const inner = { u0: u0 + t, u1: u0 + Wd - t, z0: railH, z1: Hc - t, d0: gi + bt, d1: D };
+    // Aussteifung der Rückwand: flaches Kreuz (überblattet) + Stoßleisten an Plattenstößen, innen auf der Rückwand
+    let stiffD = 0;
+    if (b.backStiff !== false) {
+      const sw = +b.stiffW || 100, sT = +b.stiffT || 18;
+      const d0s = gi + bt, d1s = d0s + sT;
+      const ua = inner.u0, ub = inner.u1, za0 = railH, zb = Hc - t;
+      const Wi = ub - ua, Hi = zb - za0, al = Math.atan2(Hi, Wi), len = Math.hypot(Wi, Hi);
+      const sh = Math.max((sw / 2) * Math.tan(al), (sw / 2) / Math.tan(al));   // Enden so kürzen, dass der Streifen innen bleibt
+      const ex = Math.cos(al), ez = Math.sin(al);
+      // zwei Diagonalen, je in der Mitte gestoßen (eine durchgehende Diagonale wäre länger als die Platte)
+      const ucx = (ua + ub) / 2, zcx = (za0 + zb) / 2;
+      const armL = len / 2 - sh;                       // Mittellinie Arm: vom gekürzten Ende bis zur Mitte
+      const armCut = Math.round(armL + (sw / 2) * Math.max(Math.tan(al), 1 / Math.tan(al)));
+      for (const sg of [1, -1]) {
+        const c0 = sg > 0 ? [ua, za0] : [ub, za0], dir = [sg * ex, ez], nrm = [-dir[1], dir[0]];
+        const p0 = [c0[0] + dir[0] * sh, c0[1] + dir[1] * sh], p1 = [c0[0] + dir[0] * (len - sh), c0[1] + dir[1] * (len - sh)];
+        for (const [q0, q1] of [[p0, [ucx, zcx]], [[ucx, zcx], p1]]) {
+          const poly = [[q0[0] + nrm[0] * sw / 2, q0[1] + nrm[1] * sw / 2], [q1[0] + nrm[0] * sw / 2, q1[1] + nrm[1] * sw / 2], [q1[0] - nrm[0] * sw / 2, q1[1] - nrm[1] * sw / 2], [q0[0] - nrm[0] * sw / 2, q0[1] - nrm[1] * sw / 2]];
+          prism(fr, poly, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Kreuzstrebe-Arm Rückwand (Enden nach Anriss, in der Mitte gestoßen)', sT), cutDims: { L: armCut, W: sw } });
+        }
+      }
+      // Stoßleisten an den Teilungen der Rückwand (gleiche Teilung wie im Plattenplan)
+      const Wb = Wd - 2 * t + 2 * g - 2, Hb = Hc - t - railH + 2 * g - 2;
+      const SW = +s.cut.sheetW, SH = +s.cut.sheetH;
+      const lng = Math.max(Wb, Hb), sht = Math.min(Wb, Hb), widthIsLong = Wb >= Hb;
+      let best = null;
+      for (const [a2, b2, longFirst] of [[lng, sht, true], [sht, lng, false]]) {
+        const na = Math.ceil(a2 / SW), nb = Math.ceil(b2 / SH);
+        if (!best || na * nb < best.n) {
+          const nLong = longFirst ? na : nb, nShort = longFirst ? nb : na;
+          best = { n: na * nb, nW: widthIsLong ? nLong : nShort, nH: widthIsLong ? nShort : nLong };
+        }
+      }
+      const halfZ = (sw / 2) / Math.cos(al) + 2;   // Kreuz an der senkrechten Mittellinie freilassen
+      for (let k = 1; k < best.nW; k++) {
+        const uj = ua + k * Wi / best.nW;
+        const segs = Math.abs(uj - ucx) < 1 ? [[za0, zcx - halfZ], [zcx + halfZ, zb]] : [[za0, zb]];
+        for (const [z0s, z1s] of segs) boxR(fr, uj - sw / 2, uj + sw / 2, z0s, z1s, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Stoßleiste Rückwand (senkrecht)', sT) });
+      }
+      for (let k = 1; k < best.nH; k++) {
+        const zj = za0 + k * Hi / best.nH;
+        boxR(fr, ua, ub, zj - sw / 2, zj + sw / 2, d0s, d1s, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Stoßleiste Rückwand (waagerecht, an Kreuz anpassen)', sT) });
+      }
+      stiffD = sT;
+    }
     el.inner = inner;
     // Stahlachse (fest in den Seitenwänden, Sacklöcher 12 mm)
     const rodL = Wd - 2 * t + 24;
@@ -782,7 +834,7 @@ function buildZone(s) {
     if (clad && el.bed.overhang > 50) warn(`Klappbett: Front steht am Fußende ${Math.round(el.bed.overhang)} mm frei über den Bettkasten – nicht als Tritt belasten`, id);
     sc.buy.push({ group: 'Holz', name: `Auflageleiste 24×${Math.round(yr - yf1)} mm, Länge ${Math.round(L - 2 * ft)} mm`, art: '', qty: b.rost === '2x80' ? 3 : 2 });
     // Prüfungen
-    const freeD = da - inner.d0;
+    const freeD = da - inner.d0 - stiffD;
     if (ytop + 10 > freeD) warn(`Klappbett: eingeklappt ${Math.round(ytop + c)} mm tief ab Vorderkante, nur ${Math.round(D - inner.d0)} mm frei`, id);
     if (za + ZS + L + 10 > inner.z1) warn(`Klappbett: Bett ${Math.round(za + ZS + L)} mm hoch, Schrank innen nur bis ${Math.round(inner.z1)} mm`, id);
     let maxR = 0;

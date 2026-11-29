@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=20';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=21';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -18,12 +18,14 @@ export const CAT = {
   endclad:  { n: 'Abschlusswange (PAX-Tür, Zuschnitt)', c: '#0891b2' },
   batten:   { n: 'Auflageleiste', c: '#7c2d12' },
   steel:    { n: 'Stahlachse (Rundstahl)', c: '#111827' },
+  stiff:    { n: 'Aussteifung Rückwand (Kreuz/Stoßleiste)', c: '#ea580c' },
   rost:     { n: 'Lattenrost', c: '#a16207' },
   mattress: { n: 'Matratze', c: '#e2e8f0' },
   other:    { n: 'Sonstiges', c: '#d6d3d1' },
 };
-const ORDER = ['frame', 'side', 'bottom', 'top', 'shelf', 'bedfront', 'bedframe', 'batten', 'rost', 'mattress', 'item', 'back', 'filler', 'crown', 'clad', 'endclad', 'door', 'steel', 'other'];
+const ORDER = ['frame', 'side', 'bottom', 'top', 'shelf', 'bedfront', 'bedframe', 'batten', 'rost', 'mattress', 'item', 'back', 'filler', 'crown', 'stiff', 'clad', 'endclad', 'door', 'steel', 'other'];
 
+export { hull };
 export function catOf(b) {
   if (b.isDoor) return 'door';
   const n = (b.cut && b.cut.name) || b.label || '';
@@ -39,6 +41,7 @@ export function catOf(b) {
     case 'back': case 'oakback': return 'back';
     case 'steel': return 'steel';
   }
+  if (/Kreuzstrebe|Stoßleiste/.test(n)) return 'stiff';
   if (b.bedPart && b.mat === 'frame') return 'batten';
   if (/Klappbett/.test(n)) return 'bedframe';
   if (b.mat === 'frame' || /Sockelrahmen|Sockelblende/.test(n)) return 'frame';
@@ -77,9 +80,20 @@ function rotSection(s, b, view, planeAxis, pv, hor) {
   // Drehebene: Achse, entlang der sich die Ecken ändern und die nicht die Bettachse ist
   const n = { back: 1, left: 0, right: 0 }[b.bedView];   // Weltachse der Bettbewegung (Tiefe des Laufs)
   const u = 1 - n;
+  const pt = (wn, wu) => { const p = [0, 0]; p[n] = wn; p[u] = wu; return p; };
+  if (b.rotPlane === 'uz') {   // schräg in der Wandebene (z. B. Kreuzstrebe)
+    const Hu = hull(b.corners.map(c => [c[u], c[2]]));
+    const nMin = Math.min(...b.corners.map(c => c[n])), nMax = Math.max(...b.corners.map(c => c[n]));
+    if (planeAxis === n) { if (pv < nMin || pv > nMax) return null; return Hu.map(([wu, z]) => [hor(...pt(pv, wu)), z]); }
+    if (planeAxis === u) {
+      const zi = hullCut(Hu, 0, pv); if (!zi) return null;
+      const h0 = hor(...pt(nMin, pv)), h1 = hor(...pt(nMax, pv));
+      return [[Math.min(h0, h1), zi[0]], [Math.max(h0, h1), zi[0]], [Math.max(h0, h1), zi[1]], [Math.min(h0, h1), zi[1]]];
+    }
+    return null;
+  }
   const H = hull(b.corners.map(c => [c[n], c[2]]));
   const uMin = Math.min(...b.corners.map(c => c[u])), uMax = Math.max(...b.corners.map(c => c[u]));
-  const pt = (wn, wu) => { const p = [0, 0]; p[n] = wn; p[u] = wu; return p; };
   if (planeAxis === u) {
     if (pv < uMin || pv > uMax) return null;
     return H.map(([wn, z]) => [hor(...pt(wn, pv)), z]);
@@ -93,6 +107,14 @@ function rotSection(s, b, view, planeAxis, pv, hor) {
 }
 function rotHoriz(b, z) {   // waagerechter Schnitt: Rechteck in Weltkoordinaten
   const n = { back: 1, left: 0, right: 0 }[b.bedView], u = 1 - n;
+  if (b.rotPlane === 'uz') {
+    const Hu = hull(b.corners.map(c => [c[u], c[2]]));
+    const ui = hullCut(Hu, 1, z); if (!ui) return null;
+    const min = [0, 0], max = [0, 0];
+    min[u] = ui[0]; max[u] = ui[1];
+    min[n] = Math.min(...b.corners.map(c => c[n])); max[n] = Math.max(...b.corners.map(c => c[n]));
+    return { min, max };
+  }
   const H = hull(b.corners.map(c => [c[n], c[2]]));
   const di = hullCut(H, 1, z); if (!di) return null;
   const min = [0, 0], max = [0, 0];
