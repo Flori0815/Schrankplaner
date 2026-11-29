@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=32';
-import { INTERIOR, DOOR_STYLES } from './catalog.js?v=32';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=34';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=34';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -14,11 +14,13 @@ export const RUN_NAMES = { left: 'Flanke links', back: 'Hauptwand', right: 'Flan
 
 export function derive(s) {
   const P = s.pax, M = s.mat, c = s.concept;
-  const Htot = P.corpusH[c];
   const doorH = P.doorH[c];
+  // Sockel-/Podesthöhe für alle Korpusse (leer = aus PAX-Korpushöhe); Korpus und Türen wandern mit
+  const plinthDef = Math.max(0, P.corpusH[c] - P.doorTopReveal - doorH - P.doorBottomGap);
+  const plinth = s.plinthH !== undefined && s.plinthH !== null && s.plinthH !== '' ? Math.max(0, +s.plinthH) : plinthDef;   // Höhe Sockelrahmen
+  const Htot = plinth + P.doorBottomGap + doorH + P.doorTopReveal;
   const doorTop = Htot - P.doorTopReveal;
   const doorBot = doorTop - doorH;
-  const plinth = Math.max(0, doorBot - P.doorBottomGap);   // Höhe Sockelrahmen
   const avail = s.room.height - s.room.ceilingGap;
   const Ht = avail - Htot;
   const topMode = Ht >= s.topBoxMin ? 'box' : Ht > 2 ? 'crown' : 'none';
@@ -684,9 +686,10 @@ function buildZone(s) {
   function buildBed(fr, sec, u0, Wd, D, el) {
     const b = s.bed, bd = bedDims(s), id = sec.id;
     const gi = M.grooveInset, bt = M.backT, g = M.grooveDepth;
-    const Hc = b.cabinetH;
+    const Hc = d.Htot;                                   // Bettschrank-OK wie alle Korpusse (folgt der Sockelhöhe)
     const c = +b.axisInset, rr = +b.rodD / 2;
-    const za = b.axisAuto ? d.doorBot : +b.pivotH;      // Achshöhe über Boden
+    // Achshöhe über Boden: automatisch Unterkante Fronten, aber nie so tief, dass das offene Bett den Boden berührt
+    const za = b.axisAuto ? Math.max(d.doorBot, c + (b.cladding !== 'none' ? M.doorT : 0) + 10) : +b.pivotH;
     const da = D - c;                                    // Achse hinter Korpusvorderkante
     const railH = 60;
     // Bettschrank: Seiten bis zum Boden, kein Unterboden/Sockelrahmen (Schwenkbereich frei)
@@ -809,7 +812,7 @@ function buildZone(s) {
       if (sb1 > 20 && dB - t > inner.d0 + 20) boxR(fr, ucv - hw + ft + 2, ucv + hw - ft - 2, 0, sb1, dB - t, dB, { mat: 'mpx', elemId: id, cut: cut('Bettschrank: Sockelblende zurückgesetzt (zwischen den Zargen)', t) });
     }
     const legY0 = -za, legY1 = yc0;
-    // ---- Mechanik: Masse/Schwerpunkt, Seilzug mit einem Linearantrieb ----
+    // ---- Mechanik: Masse/Schwerpunkt, Seile auf Rolladenwelle mit Rohrmotor ----
     let mass = 0, my = 0, mz = 0;
     for (const p of parts) {
       const vol = (p.X1 - p.X0) * (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / 1e9;
@@ -824,42 +827,65 @@ function buildZone(s) {
     // Bettfront in Bettkoordinaten (Seil und Rolle dürfen nicht hineinschwenken)
     const cladP = parts.filter(p => p.mat === 'clad');
     const frontR = cladP.length ? { Y0: Math.min(...cladP.map(p => p.Y0)), Y1: Math.max(...cladP.map(p => p.Y1)), Z0: Math.min(...cladP.map(p => p.Z0)), Z1: Math.max(...cladP.map(p => p.Z1)) } : null;
-    const stroke = Math.max(50, +lp.stroke || 450), force = Math.max(100, +lp.force || 3000), speed = Math.max(0.5, +lp.speed || 5);
-    const eta = Math.max(0.5, Math.min(1, +lp.eta || 0.95)), mount = lp.mount === 'corner' ? 'corner' : 'top';
+    const eta = Math.max(0.5, Math.min(1, +lp.eta || 0.95)), etaB = Math.max(0.5, Math.min(1, +lp.etaB || 0.9));
+    const mount = lp.mount === 'inside' ? 'inside' : 'above';
     const minRate = Math.max(0, +lp.minRate || 0);                  // Seilweg je Grad, auch geschlossen (Verriegeln)
-    const pTop = inner.z1 - 25 - za;                                // Rolle direkt unter dem Deckel
-    const mOf = P => (mount === 'top' ? 2 : 4) + (P[1] < pTop - 35 ? 1 : 0);   // Rollen im Kraftweg (Seil 1; Seil 2 eine mehr)
-    const lim = { bY: [yf1 + 10, yf1 + zH - 10], bZ: [Zlow + 20, ZS + L - 20], pD: [inner.d0 + 30 - da, c - 30], pZ: [50 - za, pTop] };
+    const ropeD = Math.max(3, +lp.ropeD || 6), safety = Math.max(1, +lp.safety || 1.25);
+    const CUSTOM = { shaft: 'SW60', r: 30, Nm: Math.max(1, +lp.customNm || 50), rpm: Math.max(1, +lp.customRpm || 15), turns: Math.max(3, +lp.customTurns || 22), len: 545, custom: true };
+    const MOT = { ...ROLLER_MOTORS, custom: CUSTOM };
+    const models = Object.entries(ROLLER_MOTORS);
+    // Wickelradius: für die Auslegung SW60 (bei Auswahl SW40 dessen Radius)
+    const pick0 = lp.model && MOT[lp.model] ? MOT[lp.model] : ROLLER_MOTORS['3T45-30'];
+    const rW = pick0.r + ropeD / 2;
+    const maxTurns = pick0.turns - 2;
+    // Lage der Welle: über dem Deckel (hinter der Zierleiste) oder innen direkt unter dem Deckel
+    const needAbove = 2 * (pick0.r + ropeD) + 12;                   // Welle mit Seilwickel + Lagerkonsole
+    const zS = mount === 'above' ? Hc + 6 + pick0.r + ropeD : inner.z1 - 6 - pick0.r - ropeD;
+    const pTop = zS - za;
+    // Umlenkpunkt: über dem Deckel immer eine Rolle (Deckelschlitz oder Seitenwand); innen läuft das Seil direkt
+    // auf die Welle, wenn der Umlenkpunkt die Welle selbst ist
+    const mOf = P => mount === 'above' ? 1 : (P[1] < pTop - 40 ? 1 : 0);
+    const lim = { bY: [yf1 + 10, yf1 + zH - 10], bZ: [Zlow + 20, ZS + L - 20], pD: [inner.d0 + 40 - da, c - 40], pZ: [50 - za, mount === 'above' ? inner.z1 - 20 - za : pTop] };
     const auto = lp.auto !== false;
     let v, optOk = true;
     if (auto) {
-      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, lim, eta, mount, stroke, frontR, minRate].map(x => JSON.stringify(x)));
-      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 30) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, lim, eta, mOf, stroke, front: frontR, minRate })); }
+      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, lim, eta, etaB, rW, maxTurns, mount, frontR, minRate].map(x => JSON.stringify(x)));
+      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 30) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate })); }
       const res = LIFT_CACHE.get(key); v = res.v; optOk = res.ok;
     } else {
-      // Eingaben: Anschlag Bett über Bodenplatte / ab Achse, Rolle hinter Vorderkante / über Boden
+      // Eingaben: Anschlag Bett über Bodenplatte / ab Achse, Umlenkpunkt hinter Vorderkante / über Boden
       v = { bY: yf1 + (+lp.bY || 100), bZ: +lp.bZ || 600, pD: c - (+lp.pD || 250), pZ: (+lp.pZ || 2200) - za };
     }
     const cl = (k, x) => Math.max(lim[k][0], Math.min(lim[k][1], x));
     v = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cl(k, x)]));
-    const lift = { B: [v.bY, v.bZ], P: [v.pD, v.pZ], eta, m: mOf([v.pD, v.pZ]) };
+    const lift = { B: [v.bY, v.bZ], P: [v.pD, v.pZ], eta, etaB, r: rW, m: mOf([v.pD, v.pZ]) };
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
     const crv = curve(phys, lift, 3), now = liftEval(phys, lift, th0), sum = liftSummary(phys, lift);
     const clash = ropeClash(lift, frontR);
+    // Motor: gewählt oder kleinster passender (Drehmoment mit Sicherheit, Endschalterbereich)
+    const fits = ([, m]) => m.Nm >= sum.maxM * safety && sum.travel / (2 * Math.PI * (m.r + ropeD / 2)) <= m.turns - 2 && m.shaft === pick0.shaft;
+    const autoModel = (models.filter(fits).sort((x, y) => x[1].Nm - y[1].Nm)[0] || [null])[0];
+    const model = lp.model && MOT[lp.model] ? lp.model : autoModel;
+    const mot = model ? MOT[model] : null;
+    const time = mot ? sum.turns / mot.rpm * 60 : null;
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
-    const Lret = Math.max(stroke + 100, +lp.retracted || stroke + 170), actH = Math.max(30, +lp.actH || 65);
-    const time = sum.travel / speed;
-    // Anzeige in Nutzer-Koordinaten
     const disp = { bY: Math.round(v.bY - yf1), bZ: Math.round(v.bZ), pD: Math.round(c - v.pD), pZ: Math.round(v.pZ + za) };
+    const shaftL = Wd - 2 * t - 10;
     el.bed = { ...(el.bed || {}), phys, curve: crv, now, angle: th0,
-      lift: { ...lift, ...sum, force, stroke, speed, time, mount, auto, optOk, disp, Lret, actH, clash, xS, minRateReq: minRate },
-      liftCtx: { phys, lim, eta, mOf, front: frontR, minRate } };
+      lift: { ...lift, ...sum, mount, auto, optOk, disp, clash, xS, minRateReq: minRate, model, autoModel, mot, time, safety, maxTurns, needAbove, shaftL, zS },
+      liftCtx: { phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate } };
     if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschläge versetzen', id);
-    else if (sum.maxF > force) warn(`Klappbett: Linearantrieb braucht bis ${Math.round(sum.maxF)} N, Nennkraft ${force} N – stärkeren Antrieb oder längeren Hub wählen`, id);
-    if (sum.travel > stroke) warn(`Klappbett: Seilweg ${Math.round(sum.travel)} mm, Hub nur ${stroke} mm – Anschläge näher an die Achse oder längerer Hub`, id);
+    else if (!mot) warn(`Klappbett: kein Rolladenmotor aus der Liste reicht – nötig ${Math.ceil(sum.maxM * safety)} Nm (inkl. Sicherheit ${safety}); stärkeren Motor als „eigener Motor“ eintragen`, id);
+    else if (mot.Nm < sum.maxM * safety) warn(`Klappbett: ${model} hat ${mot.Nm} Nm, nötig ${Math.ceil(sum.maxM * safety)} Nm (inkl. Sicherheit ${safety})`, id);
+    if (sum.turns > maxTurns) warn(`Klappbett: Seil braucht ${sum.turns.toFixed(1)} Wellenumdrehungen, Endschalterbereich ${pick0.turns} – Anschläge näher an die Achse`, id);
     if (clash) warn('Klappbett: Seil oder Umlenkrolle schwenkt in die Bettfront – Anschläge versetzen', id);
-    if (sum.minRate < minRate - 0.05) warn(`Klappbett: Seilweg je Grad nur ${sum.minRate.toFixed(1)} mm/° (bei ${sum.rate0.toFixed(1)} mm/° geschlossen), gefordert ${minRate} mm/° – Bett lässt sich schlecht zuziehen/verriegeln`, id);
+    if (minRate > 0 && sum.minRate < minRate - 0.05) warn(`Klappbett: Seilweg je Grad geschlossen nur ${sum.minRate.toFixed(1)} mm/°, gefordert ${minRate} mm/° – Bett lässt sich schlecht zuziehen/verriegeln`, id);
     if (auto && !optOk) warn('Klappbett: Optimierer findet keine Seillage, die alle Bedingungen erfüllt', id);
+    if (mount === 'above' && d.Ht < needAbove) warn(`Klappbett: über dem Korpus nur ${Math.round(d.Ht)} mm frei, Rolladenwelle mit Konsole braucht ${Math.round(needAbove)} mm – Sockelhöhe um ${Math.ceil(needAbove - d.Ht)} mm verringern`, id);
+    if (mount === 'inside') {
+      const swingTop = za + Math.max(maxR, ZS + L);
+      if (swingTop + 10 > zS - pick0.r - ropeD) warn(`Klappbett: Bett schwenkt bis ${Math.round(swingTop)} mm, Rolladenwelle beginnt bei ${Math.round(zS - pick0.r - ropeD)} mm – Welle über den Korpus legen oder Bett tiefer`, id);
+    }
     sc.ropeLines = sc.ropeLines || [];
     {
       const th = th0 * Math.PI / 180, [dB, zB] = pos(lift.B[0], lift.B[1], th);
@@ -868,60 +894,26 @@ function buildZone(s) {
         sc.ropeLines.push({ view: fr.key, elemId: id, a: [A[0], A[1], za + zB], b: [Bp[0], Bp[1], za + v.pZ] });
       }
     }
-    // Rollen, Seilführung und Antrieb
-    const zP = za + v.pZ, dP = da + v.pD, rs = 3, zT = inner.z1 - 25;
-    const ropeO = lbl => ({ mat: 'steel', elemId: id, label: lbl, stiff: true });
-    const ext = Math.min(stroke, sum.travel * Math.min(1, th0 / 90));
-    if (mount === 'top') {
-      // Antrieb liegt auf dem Deckel (hinter der Zierleiste), festes Ende links angeschraubt, drückt nach rechts.
-      // Seil 1 (links) läuft direkt zum Gabelkopf, Seil 2 (rechts) läuft am Antrieb vorbei, um die Umlenkrolle
-      // hinter dem festen Ende und zurück zum Gabelkopf. Ausgefahren = Bett zu.
-      const zA = Hc + actH / 2, dA = Math.max(inner.d0 + 60, Math.min(D - 70, dP));
-      const uL = ucv - xS, uR = ucv + xS;                           // Deckelrollen links/rechts (über den Seitenrollen)
-      const uT = uL + 70, uM = uT + 60;                             // Umlenkrolle am festen Ende, Befestigungsauge
-      const Lnow = now.Lr, ext = Math.max(0, Math.min(stroke, sum.Lmax - Lnow));   // Stange: zu = ausgefahren
-      const uRod = uM + Lret + ext, tubeR = Math.min(actH / 2 - 4, 22), mot = Math.min(actH - 6, 50);
-      const dR1 = dA - tubeR - 14, dR2a = dA + tubeR + 30, dR2b = dA + tubeR + 12;
-      boxR(fr, uM - 25, uM + 25, Hc, Hc + 8, dA - 40, dA + 40, ropeO('Befestigungswinkel (auf den Deckel geschraubt)'));
-      boxR(fr, uM - 8, uM + 8, Hc + 8, zA + 8, dA - 12, dA + 12, ropeO('Befestigungsauge Antrieb (fest)'));
-      boxR(fr, uM + 10, uM + Lret - 140, zA - tubeR, zA + tubeR, dA - tubeR, dA + tubeR, ropeO(`Linearantrieb ${force} N, Hub ${stroke} mm – Rohr`));
-      boxR(fr, uM + 20, uM + 190, Hc + 2, Hc + 2 + mot, dA - tubeR - mot, dA - tubeR, ropeO('Antriebsmotor'));
-      boxR(fr, uM + Lret - 140, uRod - 20, zA - 9, zA + 9, dA - 9, dA + 9, ropeO('Kolbenstange'));
-      boxR(fr, uRod - 20, uRod + 25, zA - 18, zA + 18, Math.min(dR1, dR2b) - 8, Math.max(dR1, dR2b) + 8, ropeO('Gabelkopf mit Seilklemmen (beide Seile)'));
-      boxR(fr, uRod - 10, uRod + 40, Hc, Hc + 4, dA - 50, dA + 50, ropeO('Gleitschiene Gabelkopf'));
-      // Umlenkrolle hinter dem festen Ende (Seil 2 macht hier 180°)
-      boxR(fr, uT - 22, uT + 22, zA - 6, zA + 6, dR2b - 4, dR2a + 4, ropeO('Umlenkrolle Seil 2 (180°, am Deckel verschraubt)'));
-      // Deckelrollen: Seil kommt von der Seitenrolle senkrecht hoch und wird waagerecht umgelenkt
-      for (const [uu, dd] of [[uL, dR1], [uR, dR2a]]) {
-        boxR(fr, uu - 22, uu + 22, zA - 22, zA + 22, dd - 6, dd + 6, ropeO('Umlenkrolle im Deckelschlitz'));
-        boxR(fr, uu - rs, uu + rs, zT, zA, dd - rs, dd + rs, ropeO('Seil durch den Deckel'));
-      }
-      for (const [sg, dd] of [[-1, dR1], [1, dR2a]]) {
-        boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, zP - 25, zP + 25, dP - 25, dP + 25, ropeO('Umlenkrolle an der Seitenwand'));
-        if (zP < zT - 10) boxR(fr, ucv + sg * xS - rs, ucv + sg * xS + rs, zP, zT, Math.min(dP, dd) - rs, Math.max(dP, dd) + rs, ropeO('Seil nach oben'));
-      }
-      boxR(fr, uL, uRod, zA - rs, zA + rs, dR1 - rs, dR1 + rs, ropeO('Seil 1 → Gabelkopf (zieht beim Ausfahren)'));
-      boxR(fr, uT, uR, zA - rs, zA + rs, dR2a - rs, dR2a + rs, ropeO('Seil 2 → Umlenkrolle am festen Ende'));
-      boxR(fr, uT, uRod, zA - rs, zA + rs, dR2b - rs, dR2b + rs, ropeO('Seil 2 zurück → Gabelkopf'));
-      if (actH > d.Ht - 3) warn(`Klappbett: Antrieb ${actH} mm hoch, über dem Schrank nur ${Math.round(d.Ht)} mm bis zur Decke`, id);
-      if (uM + Lret + sum.travel + 30 > uR - 30) warn(`Klappbett: Antrieb ausgefahren (${Math.round(Lret + sum.travel)} mm) reicht bis an die rechte Deckelrolle – kürzeren Antrieb oder Anordnung prüfen`, id);
-    } else {
-      // Antrieb senkrecht im Blindbereich des Eckschranks
-      const cornerU = cornerAtStart ? u0 / 2 : u0 + Wd + 300;
-      if (!cornerAtStart || u0 < 250) warn('Klappbett: kein Eckschrank auf der Eckseite für den Linearantrieb gefunden', id);
-      const actZ0 = inner.z0 + 20, actTop = actZ0 + Lret + stroke + 140;
-      if (actTop > zT - 40) warn(`Klappbett: Linearantrieb ausgefahren ${Math.round(actTop)} mm hoch – passt nicht unter die Umlenkrolle`, id);
+    // Rolladenwelle, Motor, Lager, Seilwickel, Umlenkrollen
+    {
+      const zP = za + v.pZ, dP = da + v.pD, rs = ropeD / 2;
+      const ro = lbl => ({ mat: 'steel', elemId: id, label: lbl, stiff: true });
+      const dS = Math.max(inner.d0 + 50, Math.min(D - 50, dP)), R = pick0.r;
+      const uA = u0 + t + 5, uB = u0 + Wd - t - 5;
+      boxR(fr, uA, uB, zS - R, zS + R, dS - R, dS + R, ro(`Rolladenwelle ${pick0.shaft}, Länge ${Math.round(shaftL)} mm`));
+      const mL = mot ? mot.len : 500;
+      boxR(fr, uA + 2, uA + 2 + mL, zS - R + 6, zS + R - 6, dS - R + 6, dS + R - 6, ro(`Rohrmotor ${model || '?'} (in der Welle)`));
+      const kz0 = mount === 'above' ? Hc : zS - R - 4, kz1 = mount === 'above' ? zS + R + 4 : inner.z1;
+      boxR(fr, uA - 4, uA + 6, kz0, kz1, dS - R - 15, dS + R + 15, ro('Motorlager (Konsole)'));
+      boxR(fr, uB - 6, uB + 4, kz0, kz1, dS - R - 15, dS + R + 15, ro('Gegenlager (Kugellager/Walzenkapsel)'));
+      const wrapW = Math.max(20, (sum.turns + 2) * ropeD * 1.1);
       for (const sg of [-1, 1]) {
-        boxR(fr, ucv + sg * xS - 12, ucv + sg * xS + 12, zP - 25, zP + 25, dP - 25, dP + 25, ropeO('Umlenkrolle am Korpus'));
-        if (zP < zT - 10) boxR(fr, ucv + sg * xS - rs, ucv + sg * xS + rs, zP, zT, dP - rs, dP + rs, ropeO('Seil nach oben'));
-        boxR(fr, Math.min(ucv + sg * xS, cornerU), Math.max(ucv + sg * xS, cornerU), zT - rs + sg * 8, zT + rs + sg * 8, dP - rs, dP + rs, ropeO('Seil zur Eckseite (durch die Seitenwand)'));
+        const uu = ucv + sg * xS;
+        boxR(fr, uu - wrapW / 2, uu + wrapW / 2, zS - R - ropeD, zS + R + ropeD, dS - R - ropeD, dS + R + ropeD, ro(`Seilwickel (${sum.turns.toFixed(1)} U einlagig)`));
+        if (lift.m) boxR(fr, uu - 12, uu + 12, zP - 25, zP + 25, dP - 25, dP + 25, ro(mount === 'above' && zP > inner.z1 - 60 ? 'Umlenkrolle im Deckelschlitz' : 'Umlenkrolle an der Seitenwand'));
+        // Seil vom Umlenkpunkt zur Welle (tangential, hier senkrecht genähert)
+        if (lift.m) boxR(fr, uu - rs, uu + rs, Math.min(zP, zS), Math.max(zP, zS), Math.min(dP, dS + R) - rs, Math.max(dP, dS + R) + rs, ro('Seil zur Welle'));
       }
-      boxR(fr, cornerU - 30, cornerU + 30, zT - 25, zT + 35, dP - 30, dP + 30, ropeO('Umlenkrolle im Eckschrank'));
-      boxR(fr, cornerU - 35, cornerU + 35, actZ0, actZ0 + Lret - 120, dP - 35, dP + 35, ropeO(`Linearantrieb ${force} N, Hub ${stroke} mm`));
-      const rodTop = actZ0 + Lret + ext;
-      boxR(fr, cornerU - 10, cornerU + 10, actZ0 + Lret - 120, rodTop, dP - 10, dP + 10, ropeO('Kolbenstange'));
-      boxR(fr, cornerU - 30, cornerU + 30, rodTop, rodTop + 60, dP - 30, dP + 30, ropeO('Seilwaage'));
-      boxR(fr, cornerU - rs, cornerU + rs, rodTop + 60, zT - 25, dP - rs, dP + rs, ropeO('Seil zum Antrieb'));
     }
     sc.beds.push({ id, run: fr.key, frame: fr, uc: ucv, hp: za, dp: da, parts, rope: { B: lift.B, P: lift.P, xs: [-xS, xS] }, legs: [[-hw + 40, -hw + 80], [hw - 80, hw - 40]], legY0, legY1, legZ: ZS + L - 60, foL: ZS + L, label: el.label, rodR: rr });
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
@@ -960,15 +952,14 @@ function buildZone(s) {
     sc.buy.push({ group: 'Klappbett', name: `Stellring Ø${b.rodD} mm (seitliche Führung)`, art: '', qty: 2 });
     {
       const R = el.bed.lift;
-      const bedRope = Math.ceil((R.Lmax + (inner.z1 - za - R.P[1]) + Wd / 2 + (R.mount === 'corner' ? 2500 : 600) + R.stroke) / 100) * 100;
+      const bedRope = Math.ceil((R.Lmax + Math.abs(R.zS - za - R.P[1]) + 400) / 100) * 100;
       const brk = Math.ceil(R.maxT * 5 / 9.81 / 50) * 50;            // 5-fache Sicherheit
-      sc.buy.push({ group: 'Klappbett', name: `Linearantrieb 12 V, ≥ ${Math.ceil(R.maxF / 500) * 500} N (gewählt ${R.force} N), Hub ${R.stroke} mm, ${R.speed} mm/s, mit Endschaltern – ${R.mount === 'top' ? 'liegend oben auf dem Schrank' : 'stehend im Eckschrank'}`, art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: 'Netzteil 12 V, ≥ 10 A, mit Taster auf/ab', art: '', qty: 1 });
-      sc.buy.push({ group: 'Klappbett', name: `Seil Ø6 mm (Dyneema, Bruchlast ≥ ${brk} kg) – 2 × ${bedRope} mm`, art: '', qty: 1 });
-      const nP = 2 * R.m + 1;   // je Seite m Rollen + Umlenkrolle für Seil 2 am festen Ende
-      sc.buy.push({ group: 'Klappbett', name: `Umlenkrolle kugelgelagert Ø ≥ 40 mm (je Seite an der Seitenwand${R.m > (R.mount === 'top' ? 2 : 4) ? ', unter dem Deckel' : ''}, im Deckelschlitz${R.mount === 'corner' ? ', im Eckschrank' : ''}; 1 × um das feste Antriebsende für Seil 2)`, art: '', qty: nP });
-      sc.buy.push({ group: 'Klappbett', name: 'Gabelkopf für die Kolbenstange mit 2 Seilklemmen (Seillänge nachstellbar)', art: '', qty: 1 });
-      if (R.mount === 'top') sc.buy.push({ group: 'Klappbett', name: 'Befestigungswinkel für das feste Antriebsende (auf den Deckel geschraubt) + Gleitschiene für den Gabelkopf', art: '', qty: 1 });
+      if (R.model) sc.buy.push({ group: 'Klappbett', name: `Rolladenmotor ${R.model === 'custom' ? 'SW60 (eigene Angabe)' : R.model} (${R.mot.Nm} Nm, ${R.mot.shaft}, ${R.mot.rpm} U/min, Endschalter ${R.mot.turns} U) – nötig ${Math.ceil(R.maxM * R.safety)} Nm`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Rolladenwelle ${R.mot ? R.mot.shaft : 'SW60'} Stahl, Länge ${Math.round(R.shaftL)} mm`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Rolladen-Lagerset: Motorlager + Gegenlager (Kugellager/Walzenkapsel) ${R.mount === 'above' ? 'auf dem Deckel' : 'unter dem Deckel'}`, art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: 'Wandschalter für Rolladen (Taster auf/ab)', art: '', qty: 1 });
+      sc.buy.push({ group: 'Klappbett', name: `Seil Ø${R.mot ? 6 : 6} mm (Dyneema, Bruchlast ≥ ${brk} kg) – 2 × ${bedRope} mm, an der Welle mit Schelle/Bohrung befestigt`, art: '', qty: 1 });
+      if (R.m) sc.buy.push({ group: 'Klappbett', name: 'Umlenkrolle kugelgelagert Ø ≥ 40 mm', art: '', qty: 2 * R.m });
       sc.buy.push({ group: 'Klappbett', name: 'Seilanschlag am Bettrahmen: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
     }
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });

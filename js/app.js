@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=32';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=32';
-import { cutList, shopList, drillData, toCSV } from './lists.js?v=32';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=32';
-import { renderSection, sectionRange } from './sections.js?v=32';
-import { liftEval, optimizeLift } from './bedphys.js?v=32';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=32';
-import { DOOR_STYLES, INTERIOR, PROFILES } from './catalog.js?v=32';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=34';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=34';
+import { cutList, shopList, drillData, toCSV } from './lists.js?v=34';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=34';
+import { renderSection, sectionRange } from './sections.js?v=34';
+import { liftEval } from './bedphys.js?v=34';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=34';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=34';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -46,9 +46,10 @@ function renderSide() {
     <div class="note">Fensterbrüstung/-höhe, Türblatt und Anschlagseite sind angenommen – bitte nachmessen.</div></details>
   <details open><summary>Höhenaufbau</summary>
     ${selF('Konzept', 'concept', [['229', 'PAX 236 (Tür 229) + Zierleiste'], ['195', 'PAX 201 (Tür 195) + Aufsatz']])}
+    ${num('Sockel-/Podesthöhe (alle Korpusse)', 'plinthH', 5)}
     ${d.topMode === 'box' ? selF('Aufsatzfronten', 'topFront', [['cut', 'PAX-Tür 229 kürzen'], ['mpx', 'Multiplex-Front']]) : ''}
     <div class="kv"><span>Sockelrahmen</span><b>${r0(d.plinth)} mm</b><span>Korpuskasten</span><b>${r0(d.Htot - d.plinth)} mm</b>
-    <span>Korpus OK</span><b>${r0(d.Htot)} mm</b><span>Tür (${d.sizeKey})</span><b>${d.doorH} mm, UK ${r0(d.doorBot)}</b>
+    <span>Korpus OK</span><b>${r0(d.Htot)} mm</b><span>frei über dem Korpus</span><b>${r0(d.Ht)} mm</b><span>Tür (${d.sizeKey})</span><b>${d.doorH} mm, UK ${r0(d.doorBot)}</b>
     <span>${d.topMode === 'box' ? 'Aufsatz' : 'Zierleiste'}</span><b>${r0(d.Ht)} mm</b><span>Innenhöhe</span><b>${r0(d.intH)} mm</b></div>
     ${selF('Türmodell', 'doorStyle', Object.entries(DOOR_STYLES).map(([k, v]) => [k, `${v.name} (${PROFILES[v.profile]})`]))}
     ${selF('Türprofil', 'doorProfile', [['auto', 'wie Original-Modell'], ...Object.entries(PROFILES)])}</details>
@@ -132,20 +133,20 @@ function handText(r) {
   if (!r) return '–';
   if (r.slack) return 'Bett fällt hier nicht von selbst – von Hand anschieben';
   if (r.noHold) return 'Seil kann nicht halten';
-  return `Antrieb ${Math.round(r.F)} N zum Zuziehen · ${r.rate.toFixed(1)} mm Seil/°`;
+  return `Motor ${r.M.toFixed(1)} Nm zum Zuziehen · ${r.rate.toFixed(1)} mm Seil/°`;
 }
 function forceChart(crv, ang, nom) {
   const W = 300, H = 150, pad = 34, fin = v => Number.isFinite(v) ? v : 0;
-  const ymax = Math.max(nom * 1.15, ...crv.map(p => fin(p.F))) * 1.05;
+  const ymax = Math.max((nom || 0) * 1.15, 5, ...crv.map(p => fin(p.M))) * 1.05;
   const X = a => pad + (W - pad - 6) * a / 90, Y = v => H - 16 - (H - 28) * Math.min(v, ymax) / ymax;
   const pl = k => crv.map(p => `${X(p.a)},${Y(fin(p[k]))}`).join(' ');
   let t = `<line x1="${pad}" y1="${Y(0)}" x2="${W - 6}" y2="${Y(0)}" class="zero"/><line x1="${pad}" y1="6" x2="${pad}" y2="${H - 16}" class="ax"/>`;
   for (const a of [0, 30, 60, 90]) t += `<text x="${X(a)}" y="${H - 2}" text-anchor="middle">${a}°</text>`;
-  t += `<text x="2" y="${Y(ymax / 1.05) + 4}">${Math.round(ymax / 1.05)}</text><text x="2" y="${Y(0) + 4}">0</text><text x="${pad + 4}" y="12">N je Antrieb</text>`;
-  t += `<line x1="${pad}" y1="${Y(nom)}" x2="${W - 6}" y2="${Y(nom)}" class="zero" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(nom) - 3}" text-anchor="end">Nennkraft ${nom} N</text>`;
-  t += `<polyline points="${pl('F')}" class="ln"/><polyline points="${pl('Fdown')}" class="ln" style="opacity:.45"/>`;
+  t += `<text x="2" y="${Y(ymax / 1.05) + 4}">${Math.round(ymax / 1.05)}</text><text x="2" y="${Y(0) + 4}">0</text><text x="${pad + 4}" y="12">Nm an der Welle</text>`;
+  if (nom) t += `<line x1="${pad}" y1="${Y(nom)}" x2="${W - 6}" y2="${Y(nom)}" class="zero" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(nom) - 3}" text-anchor="end">Motor ${nom} Nm</text>`;
+  t += `<polyline points="${pl('M')}" class="ln"/><polyline points="${pl('Mdown')}" class="ln" style="opacity:.45"/>`;
   const now = evalNow(ang);
-  if (now && !now.slack && Number.isFinite(now.F)) t += `<circle cx="${X(ang)}" cy="${Y(now.F)}" r="4" class="mk"/>`;
+  if (now && !now.slack && Number.isFinite(now.M)) t += `<circle cx="${X(ang)}" cy="${Y(now.M)}" r="4" class="mk"/>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="fchart">${t}</svg>`;
 }
 
@@ -166,34 +167,35 @@ function rateChart(crv, ang, req) {
 function liftFields() {
   const e = bedEl(); if (!e || !e.bed || !e.bed.lift) return '';
   const B = e.bed, R = B.lift, ang = +S.view.bedAngle || 0, now = evalNow(ang), L = S.bed.lift;
-  const N = v => Number.isFinite(v) ? Math.round(v) : '∞';
-  const tbl = S.bed.liftTable;
-  return `<b class="info">Seilzug mit einem Linearantrieb</b>
-    ${selF('Antrieb liegt', 'bed.lift.mount', [['top', 'oben auf dem Schrank (hinter der Zierleiste)'], ['corner', 'stehend im Eckschrank (Blindbereich)']])}
-    ${num('Nennkraft (N)', 'bed.lift.force', 100)}${num('Hub (mm)', 'bed.lift.stroke', 10)}${num('Geschwindigkeit (mm/s)', 'bed.lift.speed', 0.5)}
-    ${num('Einbaulänge eingefahren (mm)', 'bed.lift.retracted', 10)}${L.mount !== 'corner' ? num('Bauhöhe Antrieb (mm)', 'bed.lift.actH', 5) : ''}${num('Wirkungsgrad je Rolle', 'bed.lift.eta', 0.01)}
+  const need = R.maxM * R.safety;
+  return `<b class="info">Seile auf Rolladenwelle mit Rohrmotor</b>
+    ${num('Sockel-/Podesthöhe (alle Korpusse)', 'plinthH', 5)}
+    ${selF('Rolladenwelle liegt', 'bed.lift.mount', [['above', 'über dem Korpus (hinter der Zierleiste)'], ['inside', 'im Bettschrank ganz oben']])}
+    ${selF('Motor', 'bed.lift.model', [['auto', `automatisch (${R.autoModel || 'keiner reicht'})`], ...Object.entries(ROLLER_MOTORS).map(([k, m]) => [k, `${k} – ${m.Nm} Nm, ${m.shaft}, ${m.price.toFixed(2)} €`]), ['custom', 'eigener Motor (Werte unten)']])}
+    ${L.model === 'custom' ? `${num('eigener Motor: Drehmoment (Nm)', 'bed.lift.customNm', 5)}${num('Drehzahl (U/min)', 'bed.lift.customRpm', 1)}${num('Endschalterbereich (U)', 'bed.lift.customTurns', 1)}` : ''}
+    ${num('Sicherheitsfaktor Drehmoment', 'bed.lift.safety', 0.05)}${num('Seil Ø', 'bed.lift.ropeD', 1)}
+    ${num('Wirkungsgrad je Umlenkrolle', 'bed.lift.eta', 0.01)}${num('Wirkungsgrad Wellenlager', 'bed.lift.etaB', 0.01)}
     ${num('Seilweg je Grad geschlossen mind. (mm/°) – zum Zuziehen/Verriegeln', 'bed.lift.minRate', 0.5)}
     ${chk('Seilanschläge automatisch optimieren', 'bed.lift.auto')}
     ${L.auto === false ? `<b class="info">Anschlag am Bettrahmen (Zarge außen)</b>${num('über Innenseite Bodenplatte (mm)', 'bed.lift.bY', 5)}${num('ab Achse entlang Bett (mm)', 'bed.lift.bZ', 10)}
-    <b class="info">Umlenkrolle am Korpus (Seitenwand innen)</b>${num('hinter Korpusvorderkante (mm)', 'bed.lift.pD', 5)}${num('über Boden (mm)', 'bed.lift.pZ', 10)}`
+    <b class="info">Umlenkpunkt am Korpus (Seitenwand innen / Welle)</b>${num('hinter Korpusvorderkante (mm)', 'bed.lift.pD', 5)}${num('über Boden (mm)', 'bed.lift.pZ', 10)}`
     : `<div class="addrow"><button class="mini" data-act="liftfix">Optimierte Anschläge übernehmen und selbst anpassen</button></div>`}
-    ${forceChart(B.curve, ang, R.force)}
-    <div class="info">Kraft am Antrieb über den Klappwinkel – kräftig: zuziehen (Antrieb fährt aus), blass: ablassen.</div>
+    ${forceChart(B.curve, ang, R.mot ? R.mot.Nm : 0)}
+    <div class="info">Drehmoment an der Welle über den Klappwinkel – kräftig: zuziehen, blass: ablassen.</div>
     ${rateChart(B.curve, ang, R.minRateReq)}
-    <div class="info">Seilweg je Grad Bettwinkel = wirksamer Hebel des Seils. Bei 0 mm/° zieht das Seil nicht mehr zu; geschlossen (blaues Feld 0–5°) muss er groß genug sein, damit das Bett sicher an den Anschlag kommt und verriegelt werden kann. Jedes mm/° mehr kostet Antriebskraft.</div>
+    <div class="info">Seilweg je Grad Bettwinkel = wirksamer Hebel des Seils. Geschlossen (blaues Feld 0–5°) muss er groß genug sein, damit das Bett sicher zugezogen und verriegelt werden kann.</div>
     <div class="kv"><span>Bett gesamt / Schwerpunkt</span><b>${B.phys.mass.toFixed(0)} kg / ${Math.round(B.phys.Zc)} mm über Achse</b>
     <span>Anschlag Bett</span><b>${R.disp.bY} mm über Bodenplatte, ${R.disp.bZ} mm ab Achse</b>
-    <span>Umlenkrolle Korpus</span><b>${R.disp.pD} mm hinter VK, ${R.disp.pZ} mm über Boden</b>
+    <span>Umlenkpunkt Korpus</span><b>${R.disp.pD} mm hinter VK, ${R.disp.pZ} mm über Boden${R.m ? ' (Rolle)' : ' (direkt auf die Welle)'}</b>
     <span>bei ${Math.round(ang)}°</span><b>${handText(now)}</b>
-    <span>größte Antriebskraft</span><b class="${R.maxF > R.force ? 'warn' : ''}">${N(R.maxF)} N (${Number.isFinite(R.maxF) ? Math.round(R.maxF / R.force * 100) : '∞'} % der Nennkraft)</b>
-    <span>Seilkraft je Seite max.</span><b>${N(R.maxT)} N</b>
-    <span>Seilweg / Hub</span><b class="${R.travel > R.stroke ? 'warn' : ''}">${Math.round(R.travel)} / ${R.stroke} mm</b>
+    <span>Drehmoment max. / mit Sicherheit</span><b class="${!R.mot || R.mot.Nm < need ? 'warn' : ''}">${R.maxM.toFixed(1)} / ${need.toFixed(1)} Nm${R.mot ? ` (Motor ${R.mot.Nm} Nm)` : ''}</b>
+    <span>Seilkraft je Seite max.</span><b>${Math.round(R.maxT)} N</b>
+    <span>Seilweg / Wellenumdrehungen</span><b class="${R.turns > R.maxTurns ? 'warn' : ''}">${Math.round(R.travel)} mm / ${R.turns.toFixed(1)} U (Endschalter ${R.maxTurns + 2} U)</b>
     <span>Seilweg je Grad geschlossen</span><b class="${R.minRate < R.minRateReq - 0.05 ? 'warn' : ''}">${R.rate0.toFixed(1)} mm/° (min. 0–5°: ${R.minRate.toFixed(1)})</b>
-    <span>Hand: anschieben bis</span><b>${R.manual}°${R.manual > R.pushTo ? ` (Schwerpunkt erst ab ${R.pushTo}°)` : ' (Schwerpunkt – kleiner geht nicht)'}</b>
-    <span>Fahrzeit auf/zu</span><b>${Math.round(R.time)} s</b></div>
-    <div class="addrow"><button class="mini" data-act="lifttable">Hub-Vergleich: nötige Kraft je Hub</button></div>
-    ${tbl ? `<div class="kv">${tbl.map(r => `<span>Hub ${r.stroke} mm</span><b>${r.ok ? `${r.F} N · ${r.t} s` : 'keine Lösung'}</b>`).join('')}</div>` : ''}
-    <div class="info">Je Seite ein Seil von einer Öse an der Zarge zur Umlenkrolle an der Seitenwand${R.mount === 'top' ? ', durch den Deckel nach oben auf den Schrank (Antrieb liegt hinter der Zierleiste).' : ', oben zur Eckseite, durch die Seitenwand in den Eckschrank zur Seilwaage am stehenden Antrieb.'} Seilweg = Hub (keine Übersetzung). Der Antrieb ist an einem Ende auf den Deckel geschraubt und drückt: Seil 1 läuft direkt zum Gabelkopf, Seil 2 läuft am Antrieb vorbei um eine Umlenkrolle hinter dem festen Ende und zurück zum Gabelkopf – beim Ausfahren werden beide Seile eingezogen (ausgefahren = Bett zu). Die Endschalter begrenzen den Weg, die Spindel hält das Bett in jeder Stellung.</div>`;
+    <span>Hand: anschieben bis</span><b>${R.manual}°</b>
+    <span>Fahrzeit auf/zu</span><b>${R.time ? Math.round(R.time) + ' s' : '–'}</b>
+    <span>Platz über dem Korpus</span><b class="${R.mount === 'above' && sc.d.Ht < R.needAbove ? 'warn' : ''}">${Math.round(sc.d.Ht)} mm${R.mount === 'above' ? ` (Welle braucht ${Math.round(R.needAbove)} mm)` : ''}</b></div>
+    <div class="info">Beide Seile wickeln einlagig direkt auf die Rolladenwelle (links und rechts neben dem Bettrahmen), der Rohrmotor steckt in der Welle; Motorlager und Gegenlager aus dem Rolladen-Standardprogramm. ${R.mount === 'above' ? 'Die Welle liegt auf dem Deckel hinter der Zierleiste, die Seile kommen durch Schlitze im Deckel über Umlenkrollen.' : 'Die Welle sitzt im Bettschrank direkt unter dem Deckel.'} Die Endschalter des Motors begrenzen den Weg, die Motorbremse hält das Bett in jeder Stellung.</div>`;
 }
 
 function bedFields() {
@@ -205,7 +207,7 @@ function bedFields() {
     ${selF('Lattenrost', 'bed.rost', [['1x160', '1 × 160×200 (IKEA LURÖY)'], ['2x80', '2 × 80×200 (mit Mittelauflage)']])}${S.bed.rost === '1x160' ? chk('Mittelbalken SKORVA unter dem Rost', 'bed.midBeam') : ''}
     ${num('Lattenrost Höhe', 'bed.rostH')}${num('Luftspalt unter Rost', 'bed.airGap')}
     ${num('Rahmen Multiplex', 'bed.frameT')}${num('Zargenhöhe', 'bed.frameH')}${num('Bodenplatte/Front', 'bed.frontT')}
-    ${num('Platz Zarge–Schrankseite (Lagerbock)', 'bed.mechClear')}${num('Bettschrank OK', 'bed.cabinetH')}
+    ${num('Platz Zarge–Schrankseite (Lagerbock)', 'bed.mechClear')}
     <b class="info">Drehachse (massiver Rundstahl)</b>
     ${num('Achse Ø', 'bed.rodD')}${num('Achse hinter Korpusvorderkante', 'bed.axisInset')}
     ${chk('Achshöhe = Unterkante Fronten', 'bed.axisAuto')}${S.bed.axisAuto ? '' : num('Achshöhe über Boden', 'bed.pivotH')}
@@ -457,8 +459,7 @@ function onChange(e) {
   if (t.type === 'number' || typeof old === 'number' || (t.tagName === 'SELECT' && typeof old !== 'string' && /^-?\d+(\.\d+)?$/.test(v))) { v = parseFloat(v); if (!isFinite(v)) return; }
   if (t.dataset.outer) { applyOuter(path, v); renderAll(); return; }
   setP(path, v);
-  if (path.startsWith('bed.') || path.startsWith('room.') || path.startsWith('mat.')) S.bed.liftTable = null;   // Hub-Vergleich veraltet
-  if (path.endsWith('.type') && path.includes('.sections.') && !path.includes('.items.')) {
+    if (path.endsWith('.type') && path.includes('.sections.') && !path.includes('.items.')) {
     const sec = getP(path.replace(/\.type$/, ''));
     if (v === 'custom' && !sec.innerW) sec.innerW = S.pax.innerW[sec.size || 50];
     if (v === 'pax' && !sec.size) sec.size = 50;
@@ -555,15 +556,6 @@ document.addEventListener('click', e => {
       const e = bedEl(); if (!e || !e.bed.lift) return;
       Object.assign(S.bed.lift, e.bed.lift.disp, { auto: false }); break;
     }
-    case 'lifttable': {
-      const e = bedEl(); if (!e || !e.bed.liftCtx) return;
-      const sp = +S.bed.lift.speed || 5;
-      S.bed.liftTable = [300, 450, 600, 800, 1000].map(stroke => {
-        const r = optimizeLift({ ...e.bed.liftCtx, stroke });
-        return { stroke, ok: r.ok, F: Math.ceil(r.sm.maxF / 100) * 100, t: Math.round(r.sm.travel / sp) };
-      });
-      break;
-    }
     case 'bed3d': setBedAngle((+S.view.bedAngle || 0) > 45 ? 0 : 90, true); renderToolbar(); return;
     case 'room3d': if (v3d) { v3d.showRoom = !v3d.showRoom; v3d.update(S, sc, sel); } return;
     case 'cat3d': if (v3d) { v3d.catColors = !v3d.catColors; v3d.update(S, sc, sel); renderToolbar(); } return;
@@ -619,7 +611,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=32').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=34').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
