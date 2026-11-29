@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES } from './catalog.js?v=13';
+import { HINGES, MISC, DOOR_STYLES } from './catalog.js?v=14';
 
 const r = v => Math.round(v);
 
@@ -61,7 +61,7 @@ export function shopList(sc, s, fplan, splan) {
   const P = s.prices || {}, items = P.items || {};
   for (const row of rows) {
     const isDoor = row.door || (row.group === 'Fronten' && /Tür/.test(row.name)) || /^Bettfront/.test(row.name);
-    if (isDoor) { row.unit = +P.door || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
+    if (isDoor) { row.unit = (/ 25×/.test(row.name) && P.door25 !== undefined && P.door25 !== '' ? +P.door25 : +P.door) || 0; row.note = (row.note ? row.note + ' · ' : '') + (row.cutDoor ? 'Preis inkl. Scharnier (wird nicht gebraucht)' : 'inkl. Scharnier'); row.fixed = true; }
     else if (row.group === 'Scharniere') { row.unit = 0; row.note = (row.note ? row.note + ' · ' : '') + 'im Frontpreis enthalten'; row.fixed = true; }
     else { const k = priceKey(row); row.pkey = k; row.unit = items[k] !== undefined && items[k] !== '' ? +items[k] : null; }
     row.sum = row.unit !== null && row.unit !== undefined ? row.unit * row.qty : null;
