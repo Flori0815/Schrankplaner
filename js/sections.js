@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV } from './svg2d.js?v=32';
+import { proj, projBox, dimH, dimV } from './svg2d.js?v=34';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },

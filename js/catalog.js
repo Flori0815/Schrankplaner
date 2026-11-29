@@ -49,7 +49,7 @@ export const INTERIOR = {
 };
 
 export const BED_DEFAULT_SHOP = {
-  mech: 'Klappbett: Seilzug mit Linearantrieb – nach Bettgewicht auslegen',
+  mech: 'Klappbett: Seile auf Rolladenwelle mit Rohrmotor – nach Bettgewicht auslegen',
   leg: 'Klappfuß / Bettfußleiste für Schrankbett (Paar)',
   straps: 'Matratzenhaltegurte (Paar)',
 };
@@ -60,6 +60,15 @@ export const MISC = {
 
 // Standardpreise (Stand 11/2026, vom Nutzer recherchiert). Zuordnung über Artikelnummer oder Text-Muster,
 // damit sie auch bei geänderten Maßen greifen. In der Einkaufsliste eingetragene Preise haben Vorrang.
+// Rolladen-Rohrmotoren (Nutzerangabe, 3T-Motors): Welle, Drehmoment, Drehzahl, Endschalterbereich, Einbaulänge, Preis
+export const ROLLER_MOTORS = {
+  '3T45-10': { shaft: 'SW60', r: 30, Nm: 10, rpm: 15, turns: 22, len: 449, price: 34.90 },
+  '3T35-13': { shaft: 'SW40', r: 20, Nm: 13, rpm: 14, turns: 30, len: 454, price: 37.90 },
+  '3T45-20': { shaft: 'SW60', r: 30, Nm: 20, rpm: 15, turns: 22, len: 449, price: 37.90 },
+  '3T45-30': { shaft: 'SW60', r: 30, Nm: 30, rpm: 15, turns: 22, len: 525, price: 40.90 },
+  '3T45-40': { shaft: 'SW60', r: 30, Nm: 40, rpm: 15, turns: 22, len: 525, price: 45.90 },
+};
+
 export const PRICE_DEFAULTS = [
   // Platten
   { re: /^Eiche massiv \(Leimholz\) 18 mm/, price: 95, src: 'Schätzung Fachhandel/Baumarkt (ca. 66 €/m²)' },
@@ -74,12 +83,15 @@ export const PRICE_DEFAULTS = [
   // Klappbett
   { re: /^Fuß\/Gleiter am Fußende/, price: 2.5, src: 'Schätzung Möbelgleiter' },
   { re: /^Seil Ø6/, price: 35, src: 'Schätzung (Dyneema/Polyester ca. 2–3 €/m)' },
-  { re: /^Linearantrieb/, price: 61.69, src: 'Amazon WODHMIEY 3000 N / 450 mm (Nutzerangabe)' },
-  { re: /^Synchronsteuerung/, price: 40, src: 'Schätzung' },
-  { re: /^Netzteil/, price: 25, src: 'Schätzung' },
+  { re: /^Rolladenmotor 3T45-10/, price: 34.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenmotor 3T35-13/, price: 37.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenmotor 3T45-20/, price: 37.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenmotor 3T45-30/, price: 40.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenmotor 3T45-40/, price: 45.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenwelle/, price: 15, src: 'Schätzung (Stahlwelle 8-kant, je nach Länge)' },
+  { re: /^Rolladen-Lagerset/, price: 12, src: 'Schätzung (Motorlager + Kugellager/Walzenkapsel)' },
+  { re: /^Wandschalter/, price: 10, src: 'Schätzung (Rolladen-Taster)' },
   { re: /^Umlenkrolle/, price: 9, src: 'Schätzung je Rolle' },
-  { re: /^Rollenblock/, price: 25, src: 'Schätzung' },
-  { re: /^Seilwaage/, price: 12, src: 'Schätzung' },
   { re: /^Gleitlagerbuchse/, price: 4.5, src: 'Schätzung (igus/Sinterbronze)' },
   { re: /^Lattenrost 160×200/, price: 50, src: 'IKEA LURÖY 160×200' },
   { re: /^Lattenrost 80×200/, price: 42.5, src: 'abgeleitet: halber Preis Rollrost 160×200' },

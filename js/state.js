@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 12,
+    version: 13,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -77,10 +77,10 @@ export function defaultState() {
       midBeam: true,           // Mittelbalken unter 160er-Rost
       shiftAuto: false,        // true = Bettkasten eingeklappt so weit hoch wie möglich (Fußende bündig mit Front)
       frameShift: 0,           // manuelle Verschiebung nach oben (mm)
-      // Seilzug mit einem Linearantrieb (Seilweg = Hub): je Seite ein Seil vom Bettrahmen (Zarge) über eine
-      // Umlenkrolle am Korpus (frei wählbar) zur Seilwaage an der Kolbenstange. auto = Anschläge optimieren.
-      // Anschlag Bett: bY über Bodenplatte, bZ ab Achse; Rolle Korpus: pD hinter Vorderkante, pZ über Boden.
-      lift: { auto: true, mount: 'top', minRate: 2, force: 6000, stroke: 450, speed: 5, retracted: 620, actH: 65, eta: 0.95, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
+      // Seile direkt auf eine Rolladenwelle (SW60) mit Rohrmotor: je Seite ein Seil vom Bettrahmen (Zarge) über
+      // einen Umlenkpunkt am Korpus auf die Welle. Welle über dem Korpus (hinter der Zierleiste) oder innen ganz oben.
+      // auto = Anschläge optimieren; model 'auto' = kleinster passender Motor.
+      lift: { auto: true, mount: 'above', model: 'auto', minRate: 2, eta: 0.95, etaB: 0.9, ropeD: 6, safety: 1.25, customNm: 50, customRpm: 15, customTurns: 22, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
@@ -100,6 +100,7 @@ export function defaultState() {
       widthGrid: 250,          // Bettschrankbreite auf dieses Raster aufrunden
       matKg: 28, rostKg: 9,
     },
+    plinthH: 65,               // Sockel-/Podesthöhe aller Korpusse (Korpus + Türen wandern mit)
     view: { frontMode: 'doors', cutZ: 1000, bedAngle: 0 },
     cut: { kerf: 4, sheetW: 2500, sheetH: 1250, oakW: 2400, oakH: 600, rotate: true },   // Schnittplan (Eiche: Leimholzplatte)
     prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
@@ -115,7 +116,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -171,6 +172,11 @@ export function migrate(s) {
   if (s.version === 11) {
     // ein Antrieb ohne Übersetzung, Anschläge frei
     s.version = 12;
+    if (s.bed) delete s.bed.lift;
+  }
+  if (s.version === 12) {
+    // Rolladenmotor statt Linearantrieb; Sockelhöhe als Parameter
+    s.version = 13;
     if (s.bed) delete s.bed.lift;
   }
   const merge = (a, b) => {
