@@ -49,7 +49,7 @@ export const INTERIOR = {
 };
 
 export const BED_DEFAULT_SHOP = {
-  mech: 'Klappbett: Seilwinde mit Kurbel – nach Bettgewicht auslegen',
+  mech: 'Klappbett: Seilzug mit Linearantrieb – nach Bettgewicht auslegen',
   leg: 'Klappfuß / Bettfußleiste für Schrankbett (Paar)',
   straps: 'Matratzenhaltegurte (Paar)',
 };
@@ -74,11 +74,12 @@ export const PRICE_DEFAULTS = [
   // Klappbett
   { re: /^Fuß\/Gleiter am Fußende/, price: 2.5, src: 'Schätzung Möbelgleiter' },
   { re: /^Seil Ø6/, price: 35, src: 'Schätzung (Dyneema/Polyester ca. 2–3 €/m)' },
-  { re: /^Markisengetriebe/, price: 45, src: 'Schätzung (Markisengetriebe 1:7–1:16)' },
-  { re: /^Kurbelstange/, price: 20, src: 'Schätzung (Markisenkurbel)' },
-  { re: /^Wickelwelle/, price: 30, src: 'Schätzung (Stahlrohr + Trommeln)' },
-  { re: /^Flanschlager/, price: 10, src: 'Schätzung je Lager' },
-  { re: /^Gelenk-/, price: 15, src: 'Schätzung' },
+  { re: /^Linearantrieb/, price: 61.69, src: 'Amazon WODHMIEY 3000 N / 450 mm (Nutzerangabe)' },
+  { re: /^Synchronsteuerung/, price: 40, src: 'Schätzung' },
+  { re: /^Netzteil/, price: 25, src: 'Schätzung' },
+  { re: /^Umlenkrolle/, price: 9, src: 'Schätzung je Rolle' },
+  { re: /^Rollenblock/, price: 25, src: 'Schätzung' },
+  { re: /^Seilwaage/, price: 12, src: 'Schätzung' },
   { re: /^Gleitlagerbuchse/, price: 4.5, src: 'Schätzung (igus/Sinterbronze)' },
   { re: /^Lattenrost 160×200/, price: 50, src: 'IKEA LURÖY 160×200' },
   { re: /^Lattenrost 80×200/, price: 42.5, src: 'abgeleitet: halber Preis Rollrost 160×200' },
