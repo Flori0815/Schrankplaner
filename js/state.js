@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 4,
+    version: 5,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -56,7 +56,7 @@ export function defaultState() {
       open: 525,               // Öffnung L-Eck (wie PAX Eckanbauelement 52,5)
       blindOpen: 500,          // Öffnung Blindeck-Korpus (Altwert)
       blindOpenL: 500, blindOpenR: 500,  // Öffnung Blindeck je Seite (500 = 1 PAX-Tür)
-      filler: 25,              // Passleiste Ecke
+      filler: 0,               // Passleiste Ecke (0 = Flanke direkt an den Korpus geschraubt)
       shelves: 4,              // Böden im Eckkorpus
     },
     runs: {
@@ -80,6 +80,8 @@ export function defaultState() {
       axisInset: 38,           // Achse hinter Korpusvorderkante
       rodD: 25,                // Rundstahl-Achse Ø
       raise: 0,                // Lattenrost höher setzen (mehr Liegehöhe, mehr Tiefe)
+      sideGap: 5,              // Spalt Bettfront – Schrankseite (Front schwenkt zwischen den Seiten)
+      sideFlush: true,         // Seiten bis zur Frontebene vorziehen
       cabinetH: 2364,
       depthMode: 'min',
       cladding: 'pax',         // 'pax' = Bettfront aus PAX-Türen (50/25), 'none' = ohne
@@ -99,7 +101,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -107,6 +109,11 @@ export function migrate(s) {
     s.room = { ...roomDefaults(), height: s.room.height, ceilingGap: s.room.ceilingGap };
     s.runs.left.fitGrid = true; s.runs.left.maxDepth = 580;
     s.runs.right.autoFiller = false;
+  }
+  if (s.version === 4) {
+    // Bett: Fronten schwenken zwischen den Seiten, Bettschrank direkt an die Hauptwand geschraubt
+    s.version = 5;
+    if (s.corners) s.corners.filler = 0;
   }
   const merge = (a, b) => {
     for (const k of Object.keys(a)) {
