@@ -89,6 +89,8 @@ export function defaultState() {
       matKg: 28, rostKg: 9,
     },
     view: { frontMode: 'doors', cutZ: 1000 },
+    cut: { kerf: 4, sheetW: 2500, sheetH: 1250, rotate: true },   // Schnittplan
+    prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
   };
 }
 

@@ -109,3 +109,17 @@ svg .secwall { fill: #57534e; }
 svg .secpart { stroke: #1f2937; stroke-width: .6; vector-effect: non-scaling-stroke; }
 svg .secpart.dim2 { opacity: .35; }
 svg .sdim text { font-size: 30px; } svg .sdim line { stroke-width: 2; }
+
+.cp { width: 100%; height: auto; display: block; margin: 4px 0 14px; }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.cp-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+.cp-h { font-size: 12px; color: var(--mut); margin-bottom: 4px; }
+svg .cp-stock { fill: #f8fafc; stroke: #64748b; stroke-width: 1; }
+svg .cp-orig { stroke: #0f172a; stroke-width: 3; }
+svg .cp-piece { stroke: #1f2937; stroke-width: .6; }
+svg .cp-piece.crown { fill: #f9a8d4; } svg .cp-piece.wange { fill: #67e8f9; }
+svg .cp-t { font-size: 13px; fill: var(--ink); }
+svg .cp-l { font-size: 9px; fill: #111; }
+svg .cp-sheet { fill: #fafaf9; stroke: #78716c; stroke-width: 1; }
+svg .cp-part { stroke: #1f2937; stroke-width: .5; opacity: .85; }
+svg .cp-l2 { font-size: 8px; fill: #fff; font-weight: 600; }
