@@ -71,7 +71,7 @@ export function ropeClash(a, front, clear = 15) {
 // Seilanschlag am Bett (B) und Umlenkpunkt am Korpus (P) optimieren: kleinstes Motormoment,
 // Wickelumdrehungen ≤ Endschalterbereich, Seilweg je Grad geschlossen ≥ Mindestwert,
 // kleinster Handbereich, Seil frei von der Bettfront.
-// ctx: { phys, lim: { bY, bZ, pD, pZ }, eta, etaB, r, mOf(P), maxTurns, front, minRate }
+// ctx: { phys, lim: { bY, bZ, pD, pZ }, eta, etaB, r, mOf(P), maxTurns, front, minRate, reach (max. Schwenkradius des Anschlags) }
 export function optimizeLift(ctx) {
   let rnd = 4711;
   const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
@@ -84,8 +84,9 @@ export function optimizeLift(ctx) {
     if (sm.noHold) pen += 1e6;
     if (sm.turns > ctx.maxTurns) pen += (sm.turns - ctx.maxTurns) * 20;
     pen += ropeClash(a, ctx.front) * 50;
+    if (ctx.reach && Math.hypot(v.bY, v.bZ) > ctx.reach) pen += (Math.hypot(v.bY, v.bZ) - ctx.reach) * 2;   // Ausleger schwenkt an Deckel/Welle
     pen += (sm.manual - sm.pushTo) * 8;                        // Handbereich über den Schwerpunkt hinaus
-    if (sm.minRate < ctx.minRate) pen += (ctx.minRate - sm.minRate) * 400;   // Seilweg/Grad geschlossen
+    if (sm.minRate < ctx.minRate + 0.05) pen += (ctx.minRate + 0.05 - sm.minRate) * 2000;   // kleiner Zuschlag gegen Rundung   // Seilweg/Grad geschlossen
     return { score: (Number.isFinite(sm.maxM) ? sm.maxM : 1e5) + pen, sm };
   };
   let best = null;
@@ -104,7 +105,13 @@ export function optimizeLift(ctx) {
     }
     if (!best || cur.r.score < best.r.score) best = cur;
   }
-  const v = Object.fromEntries(keys.map(k => [k, Math.round(best.v[k])]));
-  const fin = evalV(v, 1), a = mk(v);
-  return { v, ok: !fin.sm.noHold && fin.sm.turns <= ctx.maxTurns && !ropeClash(a, ctx.front) && (ctx.minRate <= 0 || fin.sm.minRate >= ctx.minRate - 0.05), sm: fin.sm };
+  // auf ganze mm runden und die Nachbarlagen (±2 mm) prüfen, damit die Rundung keine Bedingung verletzt
+  const v0 = Object.fromEntries(keys.map(k => [k, Math.round(best.v[k])]));
+  let v = v0, fin = evalV(v0, 1);
+  for (const dy of [-2, -1, 0, 1, 2]) for (const dz of [-2, 0, 2]) for (const dd of [-2, -1, 0, 1, 2]) for (const dp of [-2, 0, 2]) {
+    const c = { bY: clamp('bY', v0.bY + dy), bZ: clamp('bZ', v0.bZ + dz), pD: clamp('pD', v0.pD + dd), pZ: clamp('pZ', v0.pZ + dp) };
+    const r = evalV(c, 1); if (r.score < fin.score) { fin = r; v = c; }
+  }
+  const a = mk(v);
+  return { v, ok: !fin.sm.noHold && fin.sm.turns <= ctx.maxTurns && !ropeClash(a, ctx.front) && (ctx.minRate <= 0 || fin.sm.minRate >= ctx.minRate - 0.05) && !(ctx.reach && Math.hypot(v.bY, v.bZ) > ctx.reach), sm: fin.sm };
 }

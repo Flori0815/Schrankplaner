@@ -67,6 +67,7 @@ export const ROLLER_MOTORS = {
   '3T45-20': { shaft: 'SW60', r: 30, Nm: 20, rpm: 15, turns: 22, len: 449, price: 37.90 },
   '3T45-30': { shaft: 'SW60', r: 30, Nm: 30, rpm: 15, turns: 22, len: 525, price: 40.90 },
   '3T45-40': { shaft: 'SW60', r: 30, Nm: 40, rpm: 15, turns: 22, len: 525, price: 45.90 },
+  'NOBILY P5 60/08-60': { shaft: 'SW60', r: 30, Nm: 60, rpm: 8, turns: 22, len: 600, price: 53.90, note: 'Endschalterbereich und Einbaulänge nicht angegeben – angenommen' },
 };
 
 export const PRICE_DEFAULTS = [
@@ -88,6 +89,8 @@ export const PRICE_DEFAULTS = [
   { re: /^Rolladenmotor 3T45-20/, price: 37.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
   { re: /^Rolladenmotor 3T45-30/, price: 40.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
   { re: /^Rolladenmotor 3T45-40/, price: 45.90, src: 'Amazon 3T-Motors (Nutzerangabe)' },
+  { re: /^Rolladenmotor NOBILY P5 60\/08-60/, price: 53.90, src: 'Amazon NOBILY (Nutzerangabe)' },
+  { re: /^Seil-Ausleger/, price: 6, src: 'Schätzung je Stück' },
   { re: /^Rolladenwelle/, price: 15, src: 'Schätzung (Stahlwelle 8-kant, je nach Länge)' },
   { re: /^Rolladen-Lagerset/, price: 12, src: 'Schätzung (Motorlager + Kugellager/Walzenkapsel)' },
   { re: /^Wandschalter/, price: 10, src: 'Schätzung (Rolladen-Taster)' },

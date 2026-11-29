@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=34';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=35';
 
 const r = v => Math.round(v);
 

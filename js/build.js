@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=34';
-import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=34';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=35';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=35';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -845,12 +845,17 @@ function buildZone(s) {
     // Umlenkpunkt: über dem Deckel immer eine Rolle (Deckelschlitz oder Seitenwand); innen läuft das Seil direkt
     // auf die Welle, wenn der Umlenkpunkt die Welle selbst ist
     const mOf = P => mount === 'above' ? 1 : (P[1] < pTop - 40 ? 1 : 0);
-    const lim = { bY: [yf1 + 10, yf1 + zH - 10], bZ: [Zlow + 20, ZS + L - 20], pD: [inner.d0 + 40 - da, c - 40], pZ: [50 - za, mount === 'above' ? inner.z1 - 20 - za : pTop] };
+    // Anschlag am Bett: auf der Zarge oder auf einem Ausleger leicht über dem Bettkasten (eingeklappt nicht an die
+    // Rückwand, beim Schwenken nicht an Deckel/Welle)
+    const bOver = Math.max(0, +lp.bOver || 0);
+    const bYmax = Math.max(yf1 + 20, Math.min(yf1 + zH - 10 + bOver, da - inner.d0 - 25));
+    const reach = (mount === 'inside' ? zS - pick0.r - ropeD : inner.z1) - 15 - za;
+    const lim = { bY: [yf1 + 10, bYmax], bZ: [Zlow + 20, ZS + L - 20], pD: [inner.d0 + 40 - da, c - 40], pZ: [50 - za, mount === 'above' ? inner.z1 - 20 - za : pTop] };
     const auto = lp.auto !== false;
     let v, optOk = true;
     if (auto) {
-      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, lim, eta, etaB, rW, maxTurns, mount, frontR, minRate].map(x => JSON.stringify(x)));
-      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 30) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate })); }
+      const key = JSON.stringify([phys.mass, phys.Yc, phys.Zc, lim, eta, etaB, rW, maxTurns, mount, frontR, minRate, reach].map(x => JSON.stringify(x)));
+      if (!LIFT_CACHE.has(key)) { if (LIFT_CACHE.size > 30) LIFT_CACHE.clear(); LIFT_CACHE.set(key, optimizeLift({ phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate, reach })); }
       const res = LIFT_CACHE.get(key); v = res.v; optOk = res.ok;
     } else {
       // Eingaben: Anschlag Bett über Bodenplatte / ab Achse, Umlenkpunkt hinter Vorderkante / über Boden
@@ -862,6 +867,12 @@ function buildZone(s) {
     const th0 = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0)));
     const crv = curve(phys, lift, 3), now = liftEval(phys, lift, th0), sum = liftSummary(phys, lift);
     const clash = ropeClash(lift, frontR);
+    const zTopZ = yf1 + zH;
+    if (v.bY > zTopZ - 5) for (const sg of [-1, 1]) {
+      const xa = sg < 0 ? -hw - 12 : hw + 2, xb = sg < 0 ? -hw - 2 : hw + 12;
+      parts.push({ X0: xa, X1: xb, Y0: zTopZ - 60, Y1: v.bY + 15, Z0: v.bZ - 30, Z1: v.bZ + 30, mat: 'steel', cut: null, label: 'Seil-Ausleger (Flachstahl, an die Zarge geschraubt)' });
+    }
+    if (Math.hypot(v.bY, v.bZ) > reach) warn(`Klappbett: Seilanschlag schwenkt bis ${Math.round(za + Math.hypot(v.bY, v.bZ))} mm hoch – stößt an ${mount === 'inside' ? 'die Welle' : 'den Deckel'}`, id);
     // Motor: gewählt oder kleinster passender (Drehmoment mit Sicherheit, Endschalterbereich)
     const fits = ([, m]) => m.Nm >= sum.maxM * safety && sum.travel / (2 * Math.PI * (m.r + ropeD / 2)) <= m.turns - 2 && m.shaft === pick0.shaft;
     const autoModel = (models.filter(fits).sort((x, y) => x[1].Nm - y[1].Nm)[0] || [null])[0];
@@ -869,11 +880,11 @@ function buildZone(s) {
     const mot = model ? MOT[model] : null;
     const time = mot ? sum.turns / mot.rpm * 60 : null;
     const xS = hw + Math.max(12, Math.min(b.frameT, bd.mechActual - 4)) + Math.max(4, (bd.mechActual - Math.max(12, Math.min(b.frameT, bd.mechActual - 4))) / 2);
-    const disp = { bY: Math.round(v.bY - yf1), bZ: Math.round(v.bZ), pD: Math.round(c - v.pD), pZ: Math.round(v.pZ + za) };
+    const disp = { over: Math.round(v.bY - zTopZ), bY: Math.round(v.bY - yf1), bZ: Math.round(v.bZ), pD: Math.round(c - v.pD), pZ: Math.round(v.pZ + za) };
     const shaftL = Wd - 2 * t - 10;
     el.bed = { ...(el.bed || {}), phys, curve: crv, now, angle: th0,
       lift: { ...lift, ...sum, mount, auto, optOk, disp, clash, xS, minRateReq: minRate, model, autoModel, mot, time, safety, maxTurns, needAbove, shaftL, zS },
-      liftCtx: { phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate } };
+      liftCtx: { phys, lim, eta, etaB, r: rW, mOf, maxTurns, front: frontR, minRate, reach } };
     if (sum.noHold) warn('Klappbett: Seil läuft beim Schwenken (fast) durch die Achse und kann das Bett nicht halten – Anschläge versetzen', id);
     else if (!mot) warn(`Klappbett: kein Rolladenmotor aus der Liste reicht – nötig ${Math.ceil(sum.maxM * safety)} Nm (inkl. Sicherheit ${safety}); stärkeren Motor als „eigener Motor“ eintragen`, id);
     else if (mot.Nm < sum.maxM * safety) warn(`Klappbett: ${model} hat ${mot.Nm} Nm, nötig ${Math.ceil(sum.maxM * safety)} Nm (inkl. Sicherheit ${safety})`, id);
@@ -960,7 +971,7 @@ function buildZone(s) {
       sc.buy.push({ group: 'Klappbett', name: 'Wandschalter für Rolladen (Taster auf/ab)', art: '', qty: 1 });
       sc.buy.push({ group: 'Klappbett', name: `Seil Ø${R.mot ? 6 : 6} mm (Dyneema, Bruchlast ≥ ${brk} kg) – 2 × ${bedRope} mm, an der Welle mit Schelle/Bohrung befestigt`, art: '', qty: 1 });
       if (R.m) sc.buy.push({ group: 'Klappbett', name: 'Umlenkrolle kugelgelagert Ø ≥ 40 mm', art: '', qty: 2 * R.m });
-      sc.buy.push({ group: 'Klappbett', name: 'Seilanschlag am Bettrahmen: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
+      sc.buy.push({ group: 'Klappbett', name: R.disp.over > -5 ? `Seil-Ausleger Flachstahl 40×6, ${R.disp.over + 75} mm, an die Zarge geschraubt, mit Bohrung für Schäkel` : 'Seilanschlag am Bettrahmen: Ringöse M8 durch die Zarge mit Kausche', art: '', qty: 2 });
     }
     sc.buy.push({ group: 'Klappbett', name: b.rost === '2x80' ? `Lattenrost 80×${b.matL / 10} (H ≤ ${b.rostH} mm)` : `Lattenrost ${b.matW / 10}×${b.matL / 10} – IKEA LURÖY Federholzrahmen (H ≤ ${b.rostH} mm)`, art: '', qty: nR });
     sc.buy.push({ group: 'Klappbett', name: `Matratze ${b.matW / 10}×${b.matL / 10}, max. ${b.matH / 10} cm hoch`, art: '', qty: 1 });

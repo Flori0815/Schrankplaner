@@ -80,7 +80,7 @@ export function defaultState() {
       // Seile direkt auf eine Rolladenwelle (SW60) mit Rohrmotor: je Seite ein Seil vom Bettrahmen (Zarge) über
       // einen Umlenkpunkt am Korpus auf die Welle. Welle über dem Korpus (hinter der Zierleiste) oder innen ganz oben.
       // auto = Anschläge optimieren; model 'auto' = kleinster passender Motor.
-      lift: { auto: true, mount: 'above', model: 'auto', minRate: 2, eta: 0.95, etaB: 0.9, ropeD: 6, safety: 1.25, customNm: 50, customRpm: 15, customTurns: 22, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
+      lift: { auto: true, mount: 'above', model: 'auto', bOver: 150, minRate: 2, eta: 0.95, etaB: 0.9, ropeD: 6, safety: 1.25, customNm: 50, customRpm: 15, customTurns: 22, bY: 100, bZ: 600, pD: 250, pZ: 2200 },
       backStiff: true,         // Rückwand innen mit senkrechtem + waagerechtem Riegel aussteifen
       stiffW: 100, stiffT: 18, // Streifenbreite / -stärke
       rostH: 55, airGap: 12,
@@ -100,7 +100,7 @@ export function defaultState() {
       widthGrid: 250,          // Bettschrankbreite auf dieses Raster aufrunden
       matKg: 28, rostKg: 9,
     },
-    plinthH: 65,               // Sockel-/Podesthöhe aller Korpusse (Korpus + Türen wandern mit)
+    plinthH: 30,               // Sockel-/Podesthöhe aller Korpusse (Korpus + Türen wandern mit)
     view: { frontMode: 'doors', cutZ: 1000, bedAngle: 0 },
     cut: { kerf: 4, sheetW: 2500, sheetH: 1250, oakW: 2400, oakH: 600, rotate: true },   // Schnittplan (Eiche: Leimholzplatte)
     prices: { door: 50, items: {} },   // Front inkl. Scharnier; übrige Preise in der Einkaufsliste eintragen
