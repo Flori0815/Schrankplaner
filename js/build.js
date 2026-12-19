@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=46';
-import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=46';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=50';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=50';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -268,6 +268,67 @@ export const WALLS = ['left', 'back', 'right', 'front'];
 export const WALL_NAMES = { left: 'Wand links (Tür)', back: 'Hauptwand', right: 'Wand rechts', front: 'Fensterwand' };
 export const wallLen = (s, w) => (w === 'back' || w === 'front') ? s.room.back : s.room.depth;
 
+// ---------- Teilenummern ----------
+// Elementcode (H1, R1, EL …) + laufende Nummer je Element (H1-01 …). Wird bei jedem Aufbau aus der Planung
+// berechnet (nicht gespeichert). Gleichnamige Teile eines Elements werden nach Lage unterschieden.
+export function elemCode(el) {
+  if (!el) return '?';
+  if (el.id === 'corner_left') return 'EL';
+  if (el.id === 'corner_right') return 'ER';
+  if (el.id === 'endclad_left') return 'AL';
+  if (el.id === 'endclad_right') return 'AR';
+  const m = /^([HLR]\d+)\b/.exec(el.label || ''); return m ? m[1] : el.id;
+}
+const PART_ORDER = [/Seite/, /Boden(?!leiste)/, /Deckel/, /Rückwand/, /Riegel/, /Sockel|Bodenleiste/, /Passleiste|Blende/, /Einleger|Boden \(|Konstruktionsboden/, /Klappbett: Bodenplatte/, /Zarge/, /Doppler/];
+function numberParts(s, sc) {
+  const els = new Map(sc.elements.filter(e => !e.alias).map(e => [e.id, e]));
+  const groups = new Map();
+  for (const b of sc.boxes) {
+    if (!b.cut || b.frontCut || b.earOf) continue;
+    if (!groups.has(b.elemId)) groups.set(b.elemId, []);
+    groups.get(b.elemId).push(b);
+  }
+  const short = (b) => {
+    let x = b.cut.name.replace(/^[^:]*: /, '');
+    if (b.part === 'cornerSideB') x = 'Seite am Hauptwand-Schenkel';
+    if (b.part === 'cornerSideF') x = 'Seite am Flanken-Schenkel';
+    return x;
+  };
+  const rank = n => { const i = PART_ORDER.findIndex(re => re.test(n)); return i < 0 ? 99 : i; };
+  sc.parts = [];
+  for (const [id, list] of groups) {
+    const el = els.get(id), code = elemCode(el), view = el ? el.view : 'back';
+    const info = b => {
+      const c = [0, 1, 2].map(i => (b.min[i] + b.max[i]) / 2);
+      return { b, u: wallU(s, (b.views && b.views[0]) || view, c[0], c[1]), z: c[2], d: view === 'back' ? c[1] : view === 'left' ? c[0] : s.room.back - c[0], n: short(b) };
+    };
+    const arr = list.map(info).sort((a, c) => rank(a.n) - rank(c.n) || a.n.localeCompare(c.n) || a.u - c.u || a.z - c.z || a.d - c.d);
+    // Lagezusatz für gleichnamige Teile
+    const byName = {};
+    for (const a of arr) (byName[a.n] = byName[a.n] || []).push(a);
+    for (const same of Object.values(byName)) {
+      if (same.length < 2) continue;
+      const span = k => Math.max(...same.map(a => a[k])) - Math.min(...same.map(a => a[k]));
+      const k = span('u') > 40 ? 'u' : span('z') > 40 ? 'z' : span('d') > 40 ? 'd' : null;
+      const words = { u: ['links', 'rechts'], z: ['unten', 'oben'], d: ['hinten', 'vorne'] };
+      if (k && same.length === 2) { const [lo, hi] = [...same].sort((a, c) => a[k] - c[k]); lo.pos = words[k][0]; hi.pos = words[k][1]; }
+      else [...same].sort((a, c) => (k ? a[k] - c[k] : 0)).forEach((a, i) => { a.pos = `${i + 1}/${same.length}${k === 'u' ? ' v. links' : k === 'z' ? ' v. unten' : ''}`; });
+    }
+    arr.forEach((a, i) => {
+      a.b.pn = `${code}-${String(i + 1).padStart(2, '0')}`;
+      a.b.pnName = a.n + (a.pos ? ` – ${a.pos}` : '');
+      sc.parts.push({ pn: a.b.pn, code, elemId: id, elemLabel: el ? el.label : id, name: a.b.pnName, box: a.b });
+    });
+  }
+  // dargestellte (geklappte) Bettteile erhalten die Nummer ihres Zuschnittteils
+  const tw = new Map();
+  for (const b of sc.boxes) if (b.pn && b.twin) tw.set(b.twin, b.pn);
+  for (const b of sc.boxes) if (!b.pn && b.twin && tw.has(b.twin)) b.pn = tw.get(b.twin);
+  // Fronten-Zuschnitte: Zierleisten Z1…, Wangen W1…
+  let nz = 0, nw = 0;
+  for (const f of sc.frontDemands || []) f.pn = f.kind === 'crown' ? `Z${++nz}` : `W${++nw}`;
+}
+
 const LIFT_CACHE = new Map();   // Seilanordnung: Optimierung nur bei geänderten Eingaben
 
 export function buildScene(s) {
@@ -286,6 +347,7 @@ export function buildScene(s) {
   crownStrips(s, sc);
   sweepCheck(sc);
   roomChecks(s, sc);
+  numberParts(s, sc);
   return sc;
 }
 
@@ -976,14 +1038,14 @@ function buildZone(s) {
     // Zuschnitt aus der eingeklappten Lage (unsichtbar), Darstellung im eingestellten Klappwinkel
     const th = Math.max(0, Math.min(90, +((s.view && s.view.bedAngle) || 0))) * Math.PI / 180, ct = Math.cos(th), st = Math.sin(th);
     for (const p of parts) {
-      if (p.cut) boxR(fr, ucv + p.X0, ucv + p.X1, za + p.Z0, za + p.Z1, da - p.Y1, da - p.Y0, { mat: p.mat, elemId: id, cut: p.cut, bedPart: true, noRender: true, views: [] });
+      if (p.cut) boxR(fr, ucv + p.X0, ucv + p.X1, za + p.Z0, za + p.Z1, da - p.Y1, da - p.Y0, { mat: p.mat, elemId: id, cut: p.cut, bedPart: true, noRender: true, views: [], twin: p });
       const pts = [];
       for (const X of [p.X0, p.X1]) for (const Y of [p.Y0, p.Y1]) for (const Z of [p.Z0, p.Z1]) {
         const w = toW(fr, ucv + X, da - Y * ct + Z * st);
         pts.push([w[0], w[1], za + Y * st + Z * ct]);
       }
       const mn = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), mx = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k])));
-      add(mn, mx, { views: [fr.key], mat: p.mat, color: p.color, profile: th ? null : p.profile, elemId: id, bedPart: true, corners: pts, bedView: fr.key, label: p.cut ? p.cut.name : null });
+      add(mn, mx, { views: [fr.key], mat: p.mat, color: p.color, profile: th ? null : p.profile, elemId: id, bedPart: true, corners: pts, bedView: fr.key, label: p.cut ? p.cut.name : null, twin: p });
     }
     el.bed = el.bed || {};
     el.bed.overhang = zcTop - (ZS + L);

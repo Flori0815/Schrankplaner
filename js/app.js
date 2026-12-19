@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=46';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=46';
-import { cutList, shopList, promoCalc, drillData, toCSV } from './lists.js?v=46';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=46';
-import { renderSection, sectionRange } from './sections.js?v=46';
-import { liftEval } from './bedphys.js?v=46';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=46';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=46';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=50';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=50';
+import { cutList, shopList, promoCalc, drillData, toCSV } from './lists.js?v=50';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=50';
+import { renderSection, sectionRange } from './sections.js?v=50';
+import { liftEval } from './bedphys.js?v=50';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=50';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=50';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -408,6 +408,7 @@ function renderToolbar() {
       <button data-act="zreset">Zoom zurücksetzen</button>`;
   }
   else if (tab === 'drill') tb.innerHTML = `<label>Seitenwand <select id="drillsel">${drills.map((d, i) => `<option value="${i}" ${i === drillSel ? 'selected' : ''}>${esc(d.label)} – ${d.side === 'L' ? 'linke' : 'rechte'} Seite</option>`).join('')}</select></label><button data-act="zreset">Zoom zurücksetzen</button><button data-act="csv" data-what="drill">CSV</button>`;
+  else if (tab === 'print') tb.innerHTML = `<button data-act="print">Drucken / als PDF speichern</button><span class="info">Schwarz-weiß · Querformat A4 empfohlen · Teilenummern: Elementcode – laufende Nr.</span>`;
   else if (tab === 'plan') tb.innerHTML = `<label>Platte <input type="number" data-path="cut.sheetW" value="${S.cut.sheetW}" style="width:70px"> × <input type="number" data-path="cut.sheetH" value="${S.cut.sheetH}" style="width:70px"> mm</label><label>Eiche <input type="number" data-path="cut.oakW" value="${S.cut.oakW}" style="width:70px"> × <input type="number" data-path="cut.oakH" value="${S.cut.oakH}" style="width:60px"> mm</label><label>Sägefuge <input type="number" data-path="cut.kerf" value="${S.cut.kerf}" style="width:55px"> mm</label><label><input type="checkbox" data-path="cut.rotate" ${S.cut.rotate ? 'checked' : ''}> Teile drehen (ohne Maserrichtung)</label><button data-act="print">Drucken</button>`;
   else tb.innerHTML = `<button data-act="csv" data-what="cut">Zuschnitt CSV</button><button data-act="csv" data-what="shop">Einkauf CSV</button><button data-act="print">Drucken</button>`;
   if (['front', 'top', '3d', 'sec'].includes(tab) && sc.beds.length) {
@@ -437,7 +438,7 @@ function setBedAngle(v, final) {
 
 function renderView() {
   view3d.hidden = tab !== '3d'; view.hidden = tab === '3d';
-  view.classList.toggle('doc', tab === 'lists' || tab === 'drill' || tab === 'plan');
+  view.classList.toggle('doc', tab === 'lists' || tab === 'drill' || tab === 'plan' || tab === 'print');
   view.classList.toggle('sec', tab === 'sec');
   if (tab === 'front') { view.innerHTML = renderFront(S, sc, sel, S.view.frontMode); zoom.cur = panZoom(view.querySelector('svg'), zoom.front); }
   else if (tab === 'top') { view.innerHTML = renderTop(S, sc, sel, S.view.cutZ); zoom.cur = panZoom(view.querySelector('svg'), zoom.top); }
@@ -455,6 +456,7 @@ function renderView() {
     zoom.cur = panZoom(view.querySelector('svg'), zoom.sec);
   }
   else if (tab === 'plan') renderPlan();
+  else if (tab === 'print') renderPrint();
   else renderLists();
 }
 
@@ -498,6 +500,59 @@ function renderPlan() {
   view.innerHTML = h;
 }
 
+// ---------------- Druckansicht (schwarz-weiß, Werkstatt) ----------------
+function renderPrint() {
+  const d = sc.d, dfmt = new Date().toLocaleDateString('de-DE');
+  const vb = svg => svg.replace(/data-vb="([^"]+)"/, (m, v) => `viewBox="${v}" preserveAspectRatio="xMidYMid meet"`);
+  const els = sc.elements.filter(e => !e.alias && ['pax', 'custom', 'bed', 'cornerL', 'cornerBlind'].includes(e.kind));
+  const codeOf = id => (sc.parts.find(p => p.elemId === id) || {}).code || '';
+  const cl = cutList(sc);
+  // Lage auf den Platten
+  const where = {};
+  for (const g of splan) g.sheets.forEach((sh, i) => sh.items.forEach(it => { if (it.pn) { const k = it.pn.replace(/[a-z]$/, ''); (where[k] = where[k] || []).push(`${g.mat.replace('Multiplex Birke', 'MPX')} ${g.t}: Platte ${i + 1}`); } }));
+  const rowOf = {};
+  for (const r of cl.rows) r.pns.forEach(pn => { rowOf[pn] = r; });
+  let h = `<div class="pr-doc bw">`;
+  // 1) Übersicht + Nummernsystem
+  h += `<section class="pr-page"><h1>Werkstattplan Schrank</h1><div class="pr-sub">Stand ${dfmt} · Planer v50 · Maße in mm</div>
+    <h2>Nummernsystem</h2>
+    <p><b>Teilenummer = Elementcode – laufende Nummer</b>, z. B. <b>H1-03</b> = Teil 3 von Element H1. Elementcodes: <b>H</b> Hauptwand, <b>L</b>/<b>R</b> Flanke links/rechts (von links gezählt), <b>EL</b>/<b>ER</b> Ecke links/rechts. Gleiche Teile eines Elements sind nach Lage unterschieden (links/rechts, unten/oben). Geteilte Teile: Zusatz a/b. Fronten-Zuschnitte: <b>Z</b> Zierleiste, <b>W</b> Wange. Nummer mit Bleistift auf jedes Teil schreiben – auf die nicht sichtbare Seite.</p>
+    <table class="pr-t"><tr><th>Code</th><th>Element</th><th>Breite × Tiefe × Höhe</th><th>Teile</th></tr>${els.map(e => { const ps = sc.parts.filter(p => p.elemId === e.id); return `<tr><td><b>${esc(codeOf(e.id))}</b></td><td>${esc(e.label)}</td><td>${Math.round(e.u1 - e.u0)} × ${e.D} × ${Math.round(d.Htot)}</td><td>${ps.length ? `${ps[0].pn} … ${ps[ps.length - 1].pn}` : '–'}</td></tr>`; }).join('')}</table>
+    <div class="pr-fig">${vb(renderFront(S, sc, null, 'inside'))}</div></section>`;
+  // 2) Teileliste
+  h += `<section class="pr-page"><h2>Teileliste (Zuschnitt)</h2><table class="pr-t pr-small"><tr><th>Nr.</th><th>Teil</th><th>Länge</th><th>Breite</th><th>Stärke</th><th>Material</th><th>Platte</th><th>✓</th></tr>`;
+  for (const e of els) {
+    const ps = sc.parts.filter(p => p.elemId === e.id);
+    if (!ps.length) continue;
+    h += `<tr class="pr-grp"><td colspan="8">${esc(codeOf(e.id))} – ${esc(e.label)}</td></tr>`;
+    for (const p of ps) { const r = rowOf[p.pn] || {}; h += `<tr><td><b>${p.pn}</b></td><td>${esc(p.name)}${r.notch ? ` <small>(L-Form, Ausschnitt ${r.notch.len}×${r.notch.w})</small>` : ''}</td><td class="n">${r.L ?? ''}</td><td class="n">${r.W ?? ''}</td><td class="n">${r.t ?? ''}</td><td>${esc(r.mat || '')}</td><td>${esc((where[p.pn] || []).join(', '))}</td><td class="pr-chk"></td></tr>`; }
+  }
+  const fd = sc.frontDemands || [];
+  if (fd.length) {
+    h += `<tr class="pr-grp"><td colspan="8">Fronten-Zuschnitt aus PAX-Türen</td></tr>`;
+    for (const f of fd) { const st = fplan.stocks.findIndex(x => x.lanes.some(l => l.items.some(i => i.pn === f.pn))); h += `<tr><td><b>${f.pn}</b></td><td>${esc(f.label)}</td><td class="n">${Math.round(f.L)}</td><td class="n">${Math.round(f.w)}</td><td class="n">${M_doorT()}</td><td>PAX-Tür</td><td>${st >= 0 ? `Tür ${st + 1}` : ''}</td><td class="pr-chk"></td></tr>`; }
+  }
+  h += `</table></section>`;
+  // 3) Plattenzuschnitt
+  h += `<section class="pr-page"><h2>Plattenzuschnitt</h2><div class="pr-sub">Sägefuge ${S.cut.kerf} mm${S.cut.rotate ? ', Teile gedreht wo günstiger' : ''}. Nummern siehe Teileliste.</div>`;
+  for (const g of splan) {
+    h += `<h3>${esc(g.mat)} ${g.t} mm – ${g.sheets.length} Platte(n) ${g.SW} × ${g.SH}</h3>`;
+    if (g.split.length) h += `<div class="pr-sub">Geteilt (größer als Platte): ${g.split.map(p => `${esc(p.pn || p.name)} ${Math.round(p.w)}×${Math.round(p.h)} → ${p.n} Teile`).join('; ')}</div>`;
+    h += `<div class="pr-sheets">${g.sheets.map((sh, i) => renderSheet(g, sh, i)).join('')}</div>`;
+  }
+  if (fplan.stocks.length) h += `<h3>Fronten-Zuschnitt (PAX-Türen)</h3><div class="pr-sub">Dicke Linie = Original-Längskante der Tür.</div>${renderFrontPlan(S, fplan)}`;
+  h += `</section>`;
+  // 4) Schnitte je Element mit Bemaßung
+  for (const e of els) {
+    h += `<section class="pr-page"><h2>${esc(codeOf(e.id))} – ${esc(e.label)}</h2>`;
+    const sec = type => { const pos = type === 'horiz' ? 1000 : sectionRange(S, e, type)[2]; try { return `<div class="pr-fig pr-sec">${vb(renderSection(S, sc, e, type, pos).svg)}</div>`; } catch (err) { return `<div class="warn">${type}: ${esc(err.message)}</div>`; } };
+    h += `<div class="pr-secrow">${sec('quer')}${sec('horiz')}</div>${sec('laengs')}`;
+    h += `</section>`;
+  }
+  view.innerHTML = h + '</div>';
+}
+function M_doorT() { return S.mat.doorT; }
+
 function renderLists() {
   const cl = cutList(sc), sl = shopList(sc, S, fplan, splan);
   const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -518,7 +573,7 @@ function renderLists() {
     <table><tr><th>Anz.</th><th>Artikel</th><th>Art.-Nr.</th><th>Einzelpreis €</th><th>Summe</th><th>Hinweis</th></tr>${sl.map(x => `<tr><td class="n">${x.qty}</td><td>${x.promo ? '★ ' : ''}${esc(x.name)}</td><td>${x.artKey ? `<input type="text" data-path="prices.arts.${esc(x.artKey)}" value="${esc(x.art)}" placeholder="Art.-Nr." style="width:100px">` : esc(x.art)}</td><td class="n">${x.fixed ? (x.unit ? eur(x.unit) : '–') : `<input type="number" step="0.01" min="0" data-price="${esc(x.pkey)}" value="${x.unit ?? ''}" placeholder="Preis" style="width:90px">`}</td><td class="n">${x.sum !== null ? eur(x.sum) : ''}</td><td>${esc(x.note || '')}</td></tr>`).join('')}</table>
     <div class="note">Front-Preis gilt für alle PAX-Türen (50/25) inkl. Scharnier, auch für Türen, die zugeschnitten werden. Andere Preise trägst du einmal ein, sie werden gespeichert. Artikelnummern aus der IKEA-Kaufhilfe 10/2026.</div>
     <h3>Zuschnittliste Multiplex / Rückwand</h3><div class="info">Maße in mm, L × B. Plattenbedarf siehe Reiter „Schnittplan“.</div>
-    <table><tr><th>Anz.</th><th>Teil</th><th>Werkstoff</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td>${x.promo ? '★ ' : ''}${esc(x.name)}</td><td>${esc(x.mat)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
+    <table><tr><th>Anz.</th><th>Teile-Nr.</th><th>Teil</th><th>Werkstoff</th><th>L</th><th>B</th><th>Stärke</th></tr>${cl.rows.map(x => `<tr><td class="n">${x.qty}</td><td style="white-space:nowrap"><b>${esc((x.pns || []).join(', '))}</b></td><td>${esc(x.name)}</td><td>${esc(x.mat)}</td><td class="n">${x.L}</td><td class="n">${x.W}</td><td class="n">${x.t}</td></tr>`).join('')}</table>`;
   view.innerHTML = h;
 }
 
@@ -751,7 +806,7 @@ function download(name, text, type) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function downloadCSV(what) {
-  if (what === 'cut') download('zuschnitt.csv', toCSV(cutList(sc).rows, [['qty', 'Anzahl'], ['name', 'Teil'], ['mat', 'Werkstoff'], ['L', 'Länge'], ['W', 'Breite'], ['t', 'Stärke']]), 'text/csv');
+  if (what === 'cut') download('zuschnitt.csv', toCSV(cutList(sc).rows.map(r => ({ ...r, pnList: (r.pns || []).join(' ') })), [['qty', 'Anzahl'], ['pnList', 'Teile-Nr.'], ['name', 'Teil'], ['mat', 'Werkstoff'], ['L', 'Länge'], ['W', 'Breite'], ['t', 'Stärke']]), 'text/csv');
   else if (what === 'shop') download('einkauf.csv', toCSV(shopList(sc, S, fplan, splan), [['qty', 'Anzahl'], ['name', 'Artikel'], ['art', 'Artikelnr.'], ['unit', 'Einzelpreis'], ['sum', 'Summe'], ['group', 'Gruppe'], ['note', 'Hinweis']]), 'text/csv');
   else {
     const rows = [];
@@ -764,7 +819,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=46').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=50').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
