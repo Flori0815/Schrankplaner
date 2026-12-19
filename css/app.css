@@ -114,13 +114,14 @@ svg .cp-pn { font-weight: 800; fill: #fff; paint-order: stroke; stroke: #111; st
 .pr-t tr { break-inside: avoid; }
 .pr-sheets { display: flex; flex-wrap: wrap; gap: 10px; } .pr-sheets .cp-card { flex: 1 1 46%; break-inside: avoid; }
 .bw svg * { color: #000; }
-.bw svg .secpart { fill: #fff !important; stroke: #000 !important; stroke-width: 2.5; }
-.bw svg .secpart.dim2 { stroke: #aaa !important; }
+/* Schnitte: feine Haarlinien (Breite auf dem Papier konstant), Schnittteile hellgrau gefüllt */
+.bw svg .secpart { fill: #cfcfcf !important; stroke: #000 !important; stroke-width: .5px; vector-effect: non-scaling-stroke; }
+.bw svg .secpart.dim2 { fill: #fafafa !important; stroke: #b5b5b5 !important; stroke-width: .35px; }
 .bw svg .secbg { fill: #fff !important; } .bw svg .secwall { fill: #d4d4d4 !important; }
 .bw svg .dim line, .bw svg .dim.odim line { stroke: #000 !important; } .bw svg .dim text, .bw svg .dim.odim text { fill: #000 !important; }
 .bw svg .ropeline { stroke: #000 !important; stroke-dasharray: 14 8; } .bw svg .ropept { fill: #fff !important; stroke: #000 !important; }
-.bw svg .cp-part, .bw svg .cp-piece { fill: #fff !important; stroke: #000 !important; stroke-width: .8; opacity: 1; }
-.bw svg .cp-sheet, .bw svg .cp-stock { fill: #f2f2f2 !important; stroke: #000 !important; }
+.bw svg .cp-part, .bw svg .cp-piece { fill: #fff !important; stroke: #000 !important; stroke-width: .5px; vector-effect: non-scaling-stroke; opacity: 1; }
+.bw svg .cp-sheet, .bw svg .cp-stock { fill: #f2f2f2 !important; stroke: #000 !important; stroke-width: .6px; vector-effect: non-scaling-stroke; }
 .bw svg .cp-pn { fill: #000 !important; stroke: none !important; } .bw svg .cp-l2, .bw svg .cp-l { fill: #000 !important; }
 .bw svg .pnl { fill: #000 !important; }
 .bw .pr-fig svg.draw, .bw .pr-fig svg { filter: grayscale(1); }
@@ -187,3 +188,8 @@ svg .pnc text { fill: #111; font-weight: 700; }
 .pr-t td:first-child { white-space: nowrap; }
 .pr-secrow { display: flex; gap: 10px; align-items: flex-start; } .pr-secrow > .pr-fig { flex: 1 1 0; min-width: 0; }
 .bw svg .sdim text { font-size: 34px; }
+
+/* Druck: Maß- und Hinweislinien ebenfalls fein */
+.bw svg .dim line { stroke-width: .5px; vector-effect: non-scaling-stroke; }
+.bw svg .dim line.ext { stroke-width: .3px; }
+.bw svg .pnc line, .bw svg .pnc rect { stroke-width: .6px; vector-effect: non-scaling-stroke; } .bw svg .pnc circle { r: 3px; }

@@ -1,11 +1,11 @@
-import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=50';
-import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=50';
-import { cutList, shopList, promoCalc, drillData, toCSV } from './lists.js?v=50';
-import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=50';
-import { renderSection, sectionRange } from './sections.js?v=50';
-import { liftEval } from './bedphys.js?v=50';
-import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=50';
-import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=50';
+import { defaultState, loadLocal, saveLocal, migrate, uid } from './state.js?v=52';
+import { buildScene, derive, normalize, presetItems, PRESETS, RUN_KEYS, RUN_NAMES, runRange, zoneState, sectionWidth, sectionLabel, holeZs, bedDims, rearRow, bedMinDepth } from './build.js?v=52';
+import { cutList, shopList, promoCalc, drillData, toCSV } from './lists.js?v=52';
+import { renderFront, renderTop, renderDrill, panZoom } from './svg2d.js?v=52';
+import { renderSection, sectionRange } from './sections.js?v=52';
+import { liftEval } from './bedphys.js?v=52';
+import { frontPlan, sheetPlan, renderFrontPlan, renderSheet } from './cutplan.js?v=52';
+import { DOOR_STYLES, INTERIOR, PROFILES, ROLLER_MOTORS } from './catalog.js?v=52';
 
 let S = loadLocal() || defaultState();
 normalize(S);
@@ -514,7 +514,7 @@ function renderPrint() {
   for (const r of cl.rows) r.pns.forEach(pn => { rowOf[pn] = r; });
   let h = `<div class="pr-doc bw">`;
   // 1) Übersicht + Nummernsystem
-  h += `<section class="pr-page"><h1>Werkstattplan Schrank</h1><div class="pr-sub">Stand ${dfmt} · Planer v50 · Maße in mm</div>
+  h += `<section class="pr-page"><h1>Werkstattplan Schrank</h1><div class="pr-sub">Stand ${dfmt} · Planer v52 · Maße in mm</div>
     <h2>Nummernsystem</h2>
     <p><b>Teilenummer = Elementcode – laufende Nummer</b>, z. B. <b>H1-03</b> = Teil 3 von Element H1. Elementcodes: <b>H</b> Hauptwand, <b>L</b>/<b>R</b> Flanke links/rechts (von links gezählt), <b>EL</b>/<b>ER</b> Ecke links/rechts. Gleiche Teile eines Elements sind nach Lage unterschieden (links/rechts, unten/oben). Geteilte Teile: Zusatz a/b. Fronten-Zuschnitte: <b>Z</b> Zierleiste, <b>W</b> Wange. Nummer mit Bleistift auf jedes Teil schreiben – auf die nicht sichtbare Seite.</p>
     <table class="pr-t"><tr><th>Code</th><th>Element</th><th>Breite × Tiefe × Höhe</th><th>Teile</th></tr>${els.map(e => { const ps = sc.parts.filter(p => p.elemId === e.id); return `<tr><td><b>${esc(codeOf(e.id))}</b></td><td>${esc(e.label)}</td><td>${Math.round(e.u1 - e.u0)} × ${e.D} × ${Math.round(d.Htot)}</td><td>${ps.length ? `${ps[0].pn} … ${ps[ps.length - 1].pn}` : '–'}</td></tr>`; }).join('')}</table>
@@ -819,7 +819,7 @@ function downloadCSV(what) {
 }
 
 let View3D = null;
-import('./view3d.js?v=50').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
+import('./view3d.js?v=52').then(m => { View3D = m.View3D; if (tab === '3d') renderView(); }).catch(err => console.warn('3D nicht verfügbar', err));
 const _rv = renderView;
 // 3D erst rendern, wenn Modul geladen ist
 renderView = function () { if (tab === '3d' && !View3D) { view3d.hidden = false; view.hidden = true; view3d.innerHTML = '<p style="padding:16px">3D wird geladen …</p>'; return; } return _rv(); };
