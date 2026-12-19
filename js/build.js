@@ -1,7 +1,7 @@
 // Geometrie: erzeugt aus dem Zustand eine Szene aus achsparallelen Bauteilen (mm).
 // Weltkoordinaten: x entlang Hauptwand (0 = linke Wand), y von Hauptwand in den Raum, z Höhe.
-import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=52';
-import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=52';
+import { liftEval, curve, liftSummary, optimizeLift, ropeClash, pos } from './bedphys.js?v=54';
+import { INTERIOR, DOOR_STYLES, ROLLER_MOTORS } from './catalog.js?v=54';
 
 export function styleProfile(s) {
   const st = DOOR_STYLES[s.doorStyle] || DOOR_STYLES.forsand_w;
@@ -208,7 +208,7 @@ export function normalize(s) {
   for (const side of ['left', 'right']) {
     const R = s.runs[side];
     if (!R.fitGrid || !['L', 'blindBack', 'blindFlank', 'dock'].includes(s.corners[side])) continue;
-    const max = +R.maxDepth || 580;
+    const max = +R.maxDepth || 600;
     const stdW = +(s.corners['stdW' + (side === 'left' ? 'L' : 'R')] || 0);
     if (s.corners[side] === 'L' && stdW > 0) {
       // L-Eck mit Standardbreite: Flankentiefe = Schenkel − Öffnung (Frontenraster des Ecks)
@@ -328,6 +328,8 @@ function numberParts(s, sc) {
   let nz = 0, nw = 0;
   for (const f of sc.frontDemands || []) f.pn = f.kind === 'crown' ? `Z${++nz}` : `W${++nw}`;
 }
+
+export const SHELF58_CLEAR = 582;   // lichte Korpustiefe, ab der KOMPLEMENT-Böden 58 passen
 
 const LIFT_CACHE = new Map();   // Seilanordnung: Optimierung nur bei geänderten Eingaben
 
@@ -553,9 +555,11 @@ function buildZone(s) {
     add(mn, mx, { views: [fr.key], corners, prism: true, rotPlane: 'uz', bedView: fr.key, ...o });
   };
   // IKEA KOMPLEMENT Regalboden, der in eine Öffnung passt (Breite ≤ verfügbar, Tiefe ≤ verfügbar)
+  // IKEA-Einlegeböden: avD = lichte Tiefe − 12. Ein 58er-Boden braucht 582 mm lichte Tiefe (Erfahrungswert
+  // aus dem vorhandenen Schrank), dargestellt mit 570 mm Bodentiefe; 35er-Boden 320 mm.
   function ikeaShelf(avW, avD) {
     for (const dk of [58, 35]) {
-      const dep = dk === 58 ? 540 : 320;
+      const dep = dk === 58 ? SHELF58_CLEAR - 12 : 320;
       if (dep > avD + 0.5) continue;
       for (const sz of [100, 75, 50]) { const w = P.innerW[sz] - 2; if (w <= avW + 0.5) return { sz, dk, w, dep, art: (INTERIOR.shelf.art[dk] || {})[sz] }; }
     }
@@ -630,6 +634,10 @@ function buildZone(s) {
   // Innenausstattung
   function interior(fr, sec, inner, D, elemId, widthKey) {
     const h = P.hole, depthKey = D >= 500 ? 58 : 35;
+    // KOMPLEMENT 58 braucht die volle lichte Tiefe (Erfahrungswert 582)
+    const clearD = D - inner.d0;
+    if (depthKey === 58 && clearD < SHELF58_CLEAR - 0.5 && sec.items.some(i => INTERIOR[i.type] && !INTERIOR[i.type].own))
+      warn(`${elemLabel(sec)}: lichte Tiefe ${Math.round(clearD)} mm – KOMPLEMENT 58 braucht ${SHELF58_CLEAR} mm (Korpus ${Math.round(SHELF58_CLEAR - clearD)} mm tiefer bauen)`, elemId);
     const spans = { full: [], left: [], right: [] };
     const hasDiv = sec.items.some(i => i.type === 'divider');
     for (const it of sec.items) {
@@ -647,6 +655,7 @@ function buildZone(s) {
       else if (it.type === 'fixShelf' || (it.type === 'ownShelf' && sec.material === 'oak')) boxR(fr, u0 + 1, u1 - 1, z, z + t, inner.d0 + 2, D - 10, { ...o, mat: sec.material === 'oak' ? 'oak' : 'mpx', color: null, cut: cut(`${elemLabel(sec)}: ${it.type === 'ownShelf' ? 'Einleger' : cat.short}`, t) });
       else if (it.type === 'ownShelf') {   // Einlegeboden von IKEA (nicht aus Platten geschnitten)
         const sh = ikeaShelf(u1 - u0 - 2, D - 10 - inner.d0 - 2);
+        if (sh && sh.dk === 35 && D >= 500) warn(`${elemLabel(sec)}: lichte Tiefe ${Math.round(D - inner.d0)} mm – KOMPLEMENT-Boden 58 braucht ${SHELF58_CLEAR}, daher nur 35er-Boden`, elemId);
         if (sh) { const uc = (u0 + u1) / 2; boxR(fr, uc - sh.w / 2, uc + sh.w / 2, z, z + 16, inner.d0 + 2, inner.d0 + 2 + sh.dep, { ...o, color: INTERIOR.shelf.color }); buyShelf(sh); if (u1 - u0 - sh.w > 6) warn(`${elemLabel(sec)}: IKEA-Boden ${sh.sz} ist ${Math.round(u1 - u0 - sh.w)} mm schmaler als die Öffnung – Bodenträger frei setzen`, elemId); }
         else warn(`${elemLabel(sec)}: kein IKEA-Einlegeboden passt (Öffnung ${Math.round(u1 - u0)} mm)`, elemId);
       }
@@ -1136,10 +1145,11 @@ function buildZone(s) {
           continue;
         }
         // IKEA-Böden: einer im Arm entlang der Hauptwand, einer (gedreht) im Flankenarm
-        const shA = ikeaShelf(a - t - bi, Db - 10 - bi);
+        const shA = ikeaShelf(a - t - bi, Db - 12 - bi);
+        if (shA && shA.dk === 35 && Db >= 500 && ci === cItems.find(x => x.type === 'shelf')) warn(`${nm}: lichte Tiefe ${Math.round(Db - bi)} mm – KOMPLEMENT-Boden 58 braucht ${SHELF58_CLEAR}, daher nur 35er-Boden`, id);
         let qB0 = bi + 5;
         if (shA) { addPQ(bi, bi + shA.w, bi, bi + shA.dep, zz - 16, zz, ['back', fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shA); qB0 = bi + shA.dep + 5; }
-        const shB = ikeaShelf(b - t - qB0, Df - 10 - bi);
+        const shB = ikeaShelf(b - t - qB0, Df - 12 - bi);
         if (shB) { addPQ(bi, bi + shB.dep, qB0, qB0 + shB.w, zz - 16, zz, [fk], { mat: 'item', color: INTERIOR.shelf.color }); buyShelf(shB); }
         sc.buy.push({ group: 'Beschläge', name: 'Bodenträger Ø5 mm (frei gebohrt, Eckkorpus)', art: '', qty: 8 });
       }
@@ -1240,6 +1250,7 @@ function buildZone(s) {
           continue;
         }
         const sh = ikeaShelf(inner.u1 - inner.u0 - 2, Dpass - 10 - inner.d0 - 2);
+        if (sh && sh.dk === 35 && Dpass >= 500 && ci === cItems.find(x => x.type === 'shelf')) warn(`${nm}: lichte Tiefe ${Math.round(Dpass - inner.d0)} mm – KOMPLEMENT-Boden 58 braucht ${SHELF58_CLEAR}, daher nur 35er-Boden`, id);
         if (sh) {
           const ua = outerIsU1 ? inner.u1 - 1 - sh.w : inner.u0 + 1;   // an der Türseite
           boxR(frP, ua, ua + sh.w, zz - 16, zz, inner.d0 + 2, inner.d0 + 2 + sh.dep, { mat: 'item', color: INTERIOR.shelf.color, elemId: id });

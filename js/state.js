@@ -20,7 +20,7 @@ export function roomDefaults() {
 
 export function defaultState() {
   return {
-    version: 14,
+    version: 15,
     room: roomDefaults(),
     concept: '229',            // '229' = PAX 236 + Zierleiste, '195' = PAX 201 + Aufsatzkorpus
     topBoxMin: 150,            // ab dieser Resthöhe wird ein Aufsatzkorpus gebaut, sonst Blende
@@ -63,12 +63,12 @@ export function defaultState() {
       stdWL: 1000, stdWR: 0,        // L-Eck: Hauptwand-Schenkel auf PAX-Breite (0 = aus Flankentiefe + Öffnung)
     },
     runs: {
-      left:  { depth: 580, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 580, endCladding: true, sections: [] },
-      back:  { depth: 580, align: 'start', autoFiller: true, sections: [
+      left:  { depth: 600, align: 'end',   autoFiller: false, fitGrid: true, maxDepth: 600, endCladding: true, sections: [] },
+      back:  { depth: 600, align: 'start', autoFiller: true, sections: [   // 600 außen = 582 lichte Tiefe (KOMPLEMENT 58 passt)
         { id: uid(), type: 'pax', size: 100, doors: true, hinge: 'L', preset: 'shirts' },
         { id: uid(), type: 'custom', innerW: 464, fill: true, doors: false, hinge: 'R', material: 'oak', preset: 'shelves' },   // offenes Regal aus Eiche, füllt den Rest
       ] },
-      right: { depth: 580, align: 'start', autoFiller: false, endCladding: true, sections: [
+      right: { depth: 600, align: 'start', autoFiller: false, endCladding: true, sections: [
         { id: uid(), type: 'bed' },
       ] },
     },
@@ -119,7 +119,7 @@ export function loadLocal() {
 
 export function migrate(s) {
   const d = defaultState();
-  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(s.version)) return d;
+  if (!s || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(s.version)) return d;
   if (s.version === 2) { s.version = 3; if (s.runs && s.runs.left) s.runs.left.autoFiller = false; }
   if (s.version === 3) {
     // neues Aufmaß übernehmen, Raumhöhe/Deckenluft behalten
@@ -191,6 +191,15 @@ export function migrate(s) {
         if (sec.type === 'pax') { sec.innerW = s.pax.innerW[sec.size] || 464; sec.type = 'custom'; }
         sec.fill = true;
       }
+    }
+  }
+  if (s.version === 14) {
+    // Standardtiefe 600 außen (582 lichte Tiefe, KOMPLEMENT-Böden 58 passen); bisherige 580 umstellen
+    s.version = 15;
+    for (const k of ['left', 'back', 'right']) {
+      const r = s.runs && s.runs[k]; if (!r) continue;
+      if (+r.depth === 580) r.depth = 600;
+      if (+r.maxDepth === 580) r.maxDepth = 600;
     }
   }
   const merge = (a, b) => {
