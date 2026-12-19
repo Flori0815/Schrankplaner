@@ -1,4 +1,4 @@
-import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=46';
+import { HINGES, MISC, DOOR_STYLES, defaultPrice } from './catalog.js?v=50';
 
 const r = v => Math.round(v);
 
@@ -22,8 +22,9 @@ export function cutList(sc) {
     }
     const key = `${name}|${L}|${W}|${b.cut.t}|${mat}`;
     const e = map.get(key);
-    if (e) e.qty++; else map.set(key, { name, L, W, t: b.cut.t, mat, qty: 1, notch });
+    if (e) { e.qty++; if (b.pn) e.pns.push(b.pn); } else map.set(key, { name, L, W, t: b.cut.t, mat, qty: 1, notch, pns: b.pn ? [b.pn] : [] });
   }
+  for (const r0 of map.values()) r0.pns.sort();
   const rows = [...map.values()].sort((a, b) => a.mat.localeCompare(b.mat) || b.t - a.t || a.name.localeCompare(b.name) || b.L - a.L);
   const area = {};
   for (const x of rows) { const k = `${x.mat} ${x.t} mm`; area[k] = (area[k] || 0) + (x.L * x.W - (x.notch ? x.notch.len * x.notch.w : 0)) * x.qty / 1e6; }

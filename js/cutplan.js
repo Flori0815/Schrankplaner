@@ -1,5 +1,5 @@
 // Schnittpläne: (1) zugeschnittene PAX-Fronten (Zierleiste, Wangen-Reststücke), (2) Multiplex-/Rückwandplatten
-import { cutList } from './lists.js?v=46';
+import { cutList } from './lists.js?v=50';
 
 const r = v => Math.round(v);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -74,8 +74,8 @@ export function renderFrontPlan(s, plan) {
     st.lanes.forEach((ln, side) => ln.items.forEach(it => {
       const x0 = it.at * scale, w = it.L * scale, h = it.w * scale;
       const yy = side === 0 ? y : y + H - h;
-      g += `<rect x="${x0}" y="${yy}" width="${w}" height="${h}" class="cp-piece ${it.kind}"><title>${esc(it.label)}: ${r(it.L)} × ${r(it.w)} mm</title></rect>`;
-      if (w > 60) g += `<text x="${x0 + w / 2}" y="${yy + h / 2 + 4}" text-anchor="middle" class="cp-l">${esc(it.label)} · ${r(it.L)}×${r(it.w)}</text>`;
+      g += `<rect x="${x0}" y="${yy}" width="${w}" height="${h}" class="cp-piece ${it.kind}"><title>${it.pn ? esc(it.pn) + ' · ' : ''}${esc(it.label)}: ${r(it.L)} × ${r(it.w)} mm</title></rect>`;
+      if (w > 60) g += `<text x="${x0 + w / 2}" y="${yy + h / 2 + 4}" text-anchor="middle" class="cp-l">${it.pn ? `<tspan class="cp-pn">${esc(it.pn)}</tspan> ` : ''}${esc(it.label)} · ${r(it.L)}×${r(it.w)}</text>`;
     }));
     y += H + gap;
   });
@@ -123,7 +123,7 @@ export function sheetPlan(s, sc) {
   const C = s.cut, kerf = +C.kerf || 4, rot = C.rotate !== false;
   const cl = cutList(sc);
   const byT = {};
-  for (const row of cl.rows) for (let q = 0; q < row.qty; q++) (byT[`${row.mat}|${row.t}`] = byT[`${row.mat}|${row.t}`] || []).push({ name: row.name, w: row.L, h: row.W, notch: row.notch });
+  for (const row of cl.rows) for (let q = 0; q < row.qty; q++) (byT[`${row.mat}|${row.t}`] = byT[`${row.mat}|${row.t}`] || []).push({ name: row.name, pn: row.pns[q] || '', w: row.L, h: row.W, notch: row.notch });
   const res = [];
   for (const key of Object.keys(byT).sort()) {
     const [mat, t] = key.split('|');
@@ -139,8 +139,8 @@ export function sheetPlan(s, sc) {
         const na = Math.ceil(a / SW), nb = Math.ceil(b / SH);
         if (!bestN || na * nb < bestN.n) bestN = { n: na * nb, na, nb, a, b };
       }
-      split.push({ name: p.name, w: p.w, h: p.h, n: bestN.n });
-      for (let i = 0; i < bestN.na; i++) for (let j = 0; j < bestN.nb; j++) parts.push({ name: `${p.name} (geteilt ${i * bestN.nb + j + 1}/${bestN.n})`, w: bestN.a / bestN.na, h: bestN.b / bestN.nb });
+      split.push({ name: p.name, pn: p.pn, w: p.w, h: p.h, n: bestN.n });
+      for (let i = 0; i < bestN.na; i++) for (let j = 0; j < bestN.nb; j++) parts.push({ name: `${p.name} (geteilt ${i * bestN.nb + j + 1}/${bestN.n})`, pn: `${p.pn}${String.fromCharCode(97 + i * bestN.nb + j)}`, w: bestN.a / bestN.na, h: bestN.b / bestN.nb });
     }
     // mehrere Sortierungen probieren, beste nehmen (wenigste Platten, dann vollste vorletzte Platten)
     const orders = [
@@ -183,14 +183,26 @@ export function renderSheet(grp, sh, idx) {
   let g = `<rect x="0" y="0" width="${W}" height="${H}" class="cp-sheet"/>`;
   for (const it of sh.items) {
     const x = it.x * sc, y = it.y * sc, w = it.rw * sc, h = it.rh * sc;
-    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${colorOf(it.name)}" class="cp-part"><title>${esc(it.name)}: ${r(it.w)} × ${r(it.h)} mm${it.rot ? ' (gedreht)' : ''}</title></rect>`;
+    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${colorOf(it.name)}" class="cp-part"><title>${it.pn ? esc(it.pn) + ' · ' : ''}${esc(it.name)}: ${r(it.w)} × ${r(it.h)} mm${it.rot ? ' (gedreht)' : ''}</title></rect>`;
     if (it.notch) {   // Ausschnitt des L-Teils (Rest der Platte) schraffiert
       const nl = it.notch.len * sc, nw = it.notch.w * sc;
       const [nx, ny, nW, nH] = it.rot ? [x + w - nw, y, nw, nl] : [x, y + h - nw, nl, nw];
       g += `<rect x="${nx}" y="${ny}" width="${nW}" height="${nH}" fill="url(#cpn)" class="cp-notch"><title>Ausschnitt ${r(it.notch.len)}×${r(it.notch.w)}</title></rect>`;
     }
-    if (w > 40 && h > 14) g += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" class="cp-l2">${r(Math.max(it.w, it.h))}×${r(Math.min(it.w, it.h))}</text>`;
+    // Teilenummer (groß) + Maße; schmale Teile hochkant beschriften
+    const vert = h > w * 1.4, len = vert ? h : w, thin = vert ? w : h;
+    const cx = x + w / 2, cy = y + h / 2, rot = vert ? ` transform="rotate(-90 ${cx} ${cy})"` : '';
+    const dims = `${r(Math.max(it.w, it.h))}×${r(Math.min(it.w, it.h))}`;
+    const fs = Math.max(5, Math.min(12, thin * 0.55, len / ((it.pn || '').length * 0.62 + 0.1)));
+    if (it.pn && thin > 6) {
+      const two = thin > fs * 2.3 && len > dims.length * fs * 0.5;
+      g += `<text x="${cx}" y="${cy + (two ? -fs * 0.15 : fs * 0.35)}" text-anchor="middle" class="cp-pn" font-size="${fs}"${rot}>${esc(it.pn)}</text>`;
+      if (two) g += `<text x="${cx}" y="${cy + fs * 0.95}" text-anchor="middle" class="cp-l2" font-size="${fs * 0.7}"${rot}>${dims}</text>`;
+    } else if (w > 40 && h > 14) g += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" class="cp-l2">${dims}</text>`;
   }
   g = `<defs><pattern id="cpn" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff"/><line x1="0" y1="0" x2="0" y2="6" stroke="#999" stroke-width="2"/></pattern></defs>` + g;
-  return `<div class="cp-card"><div class="cp-h">Platte ${idx + 1} · ${esc(grp.mat)} ${grp.t} mm · ${grp.SW}×${grp.SH} · Ausnutzung ${r(sh.util * 100)} %</div><svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${W + 4} ${H + 4}" class="cp">${g}</svg></div>`;
+  // Teileleiste: alle Teile dieser Platte mit Nummer und Maß (auch schmale Leisten eindeutig)
+  const legend = sh.items.filter(it => it.pn).sort((a, b) => a.pn.localeCompare(b.pn, 'de', { numeric: true }))
+    .map(it => `<span><b>${esc(it.pn)}</b> ${r(Math.max(it.w, it.h))}×${r(Math.min(it.w, it.h))}</span>`).join('');
+  return `<div class="cp-card"><div class="cp-h">Platte ${idx + 1} · ${esc(grp.mat)} ${grp.t} mm · ${grp.SW}×${grp.SH} · Ausnutzung ${r(sh.util * 100)} %</div><svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${W + 4} ${H + 4}" class="cp">${g}</svg>${legend ? `<div class="cp-legend">${legend}</div>` : ''}</div>`;
 }

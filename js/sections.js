@@ -1,5 +1,5 @@
 // 2D-Schnitte durch die Konstruktion, Bauteile farbig nach Kategorie
-import { proj, projBox, dimH, dimV, dimChain } from './svg2d.js?v=46';
+import { proj, projBox, dimH, dimV, dimChain } from './svg2d.js?v=50';
 
 export const CAT = {
   side:     { n: 'Seitenwand', c: '#e07b39' },
@@ -128,7 +128,7 @@ function solids(sc) {
 }
 function tip(b, cat) {
   const e = [0, 1, 2].map(i => r1(b.max[i] - b.min[i]));
-  return `<title>${esc(CAT[cat].n)}${b.cut ? ' – ' + esc(b.cut.name) : b.label ? ' – ' + esc(b.label) : ''} (${e.join(' × ')} mm)</title>`;
+  return `<title>${b.pn ? b.pn + ' · ' : ''}${esc(CAT[cat].n)}${b.cut ? ' – ' + esc(b.cut.name) : b.label ? ' – ' + esc(b.label) : ''} (${e.join(' × ')} mm)</title>`;
 }
 function chain(vals, lo, hi) {
   const v = [...new Set(vals.map(r1))].filter(x => x >= lo - 0.01 && x <= hi + 0.01).sort((a, b) => a - b);
@@ -162,6 +162,50 @@ function tieredDims(mine, edges, dir, start, step, ext, extra = []) {
     p += step;
   }
   return { g, next: p };
+}
+
+// Teilenummern: im Teil, wenn Platz ist, sonst als Positionsnummer mit Hinweislinie daneben
+// (Richtung zur Elementmitte, gestaffelt entlang des Teils, ohne Überlappung mit anderen Nummern)
+function pnLabels(items) {
+  const list = [], seen = new Set();
+  for (const it of items) { if (!it.pn || seen.has(it.pn)) continue; seen.add(it.pn); list.push(it); }
+  if (!list.length) return '';
+  const X0 = Math.min(...list.map(i => i.x0)), X1 = Math.max(...list.map(i => i.x1)), Y0 = Math.min(...list.map(i => i.y0)), Y1 = Math.max(...list.map(i => i.y1));
+  const mx = (X0 + X1) / 2, my = (Y0 + Y1) / 2, FS = 32;
+  const placed = [], hit = r => placed.some(q => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0);
+  let g = '';
+  // große Teile zuerst (ihre Nummer steht innen und belegt Platz)
+  list.sort((a, b) => Math.min(b.x1 - b.x0, b.y1 - b.y0) - Math.min(a.x1 - a.x0, a.y1 - a.y0));
+  for (const it of list) {
+    const w = it.x1 - it.x0, h = it.y1 - it.y0, tw = it.pn.length * FS * 0.62, th = FS * 1.1;
+    const cx = (it.x0 + it.x1) / 2, cy = (it.y0 + it.y1) / 2;
+    if (w > tw + 10 && h > th + 6) {
+      const r = { x0: cx - tw / 2, x1: cx + tw / 2, y0: cy - th / 2, y1: cy + th / 2 };
+      if (!hit(r)) { placed.push(r); g += `<text x="${cx}" y="${cy}" class="pnl" font-size="${FS}" text-anchor="middle" dominant-baseline="central">${it.pn}</text>`; continue; }
+    }
+    if (h > tw + 10 && w > th + 6) {   // hochkant im Teil
+      const r = { x0: cx - th / 2, x1: cx + th / 2, y0: cy - tw / 2, y1: cy + tw / 2 };
+      if (!hit(r)) { placed.push(r); g += `<text x="${cx}" y="${cy}" class="pnl" font-size="${FS}" text-anchor="middle" dominant-baseline="central" transform="rotate(-90 ${cx} ${cy})">${it.pn}</text>`; continue; }
+    }
+    // Positionsnummer außen: Anker auf dem Teil, Versatz senkrecht zum Teil Richtung Elementmitte
+    const vert = h >= w;
+    let done = false;
+    for (const off of [110, 170, 240, 320]) {
+      for (const t of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+        const ax = vert ? cx : it.x0 + w * t, ay = vert ? it.y0 + h * t : cy;
+        const dx = vert ? (mx >= cx ? 1 : -1) : 0, dy = vert ? 0 : (my >= cy ? 1 : -1);
+        const lx = ax + dx * off, ly = ay + dy * off;
+        const r = { x0: lx - tw / 2 - 6, x1: lx + tw / 2 + 6, y0: ly - th / 2 - 4, y1: ly + th / 2 + 4 };
+        if (hit(r)) continue;
+        placed.push(r);
+        const ex = lx - dx * (tw / 2 + 8), ey = ly - dy * (th / 2 + 4);
+        g += `<g class="pnc"><line x1="${ax}" y1="${ay}" x2="${ex}" y2="${ey}"/><circle cx="${ax}" cy="${ay}" r="6"/><rect x="${r.x0 + 4}" y="${r.y0 + 2}" width="${r.x1 - r.x0 - 8}" height="${r.y1 - r.y0 - 4}" rx="6"/><text x="${lx}" y="${ly}" font-size="${FS}" text-anchor="middle" dominant-baseline="central">${it.pn}</text></g>`;
+        done = true; break;
+      }
+      if (done) break;
+    }
+  }
+  return g;
 }
 
 // type: 'quer' (senkrecht zur Zeile), 'laengs' (parallel zur Wand), 'horiz' (waagerecht)
@@ -198,6 +242,10 @@ export function renderSection(s, sc, el, type, pos) {
       const [x0, x1] = H(a);
       g += `<rect x="${x0}" y="${-a.p.z1}" width="${x1 - x0}" height="${a.p.z1 - a.p.z0}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</rect>`;
     }
+    // Teilenummern des gewählten Elements
+    g += pnLabels(cut.filter(a => a.b.elemId === el.id && a.b.pn).map(a => a.poly
+      ? { pn: a.b.pn, x0: a.p.u0, x1: a.p.u1, y0: -a.p.z1, y1: -a.p.z0 }
+      : { pn: a.b.pn, x0: H(a)[0], x1: H(a)[1], y0: -a.p.z1, y1: -a.p.z0 }));
     // Seilzug (seitlich neben dem Bettkasten) im Querschnitt
     if (type === 'quer') for (const gl of sc.ropeLines || []) {
       if (gl.view !== view) continue;
@@ -232,6 +280,7 @@ export function renderSection(s, sc, el, type, pos) {
     g += `<rect x="-120" y="-120" width="${s.room.back + 240}" height="120" class="secwall"/><rect x="-120" y="0" width="120" height="${s.room.depth}" class="secwall"/><rect x="${s.room.back}" y="0" width="120" height="${s.room.depth}" class="secwall"/>`;
     for (const a of cut) g += `<rect x="${a.b.min[0]}" y="${a.b.min[1]}" width="${a.b.max[0] - a.b.min[0]}" height="${a.b.max[1] - a.b.min[1]}" fill="${CAT[a.cat].c}" class="secpart${a.b.elemId === el.id ? '' : ' dim2'}" data-id="${a.b.elemId}">${tip(a.b, a.cat)}</rect>`;
     const mine = cut.filter(a => a.b.elemId === el.id);
+    g += pnLabels(mine.filter(a => a.b.pn).map(a => ({ pn: a.b.pn, x0: a.b.min[0], x1: a.b.max[0], y0: a.b.min[1], y1: a.b.max[1] })));
     const thz = tieredDims(mine, a => [a.b.min[0], a.b.max[0]], 'h', ey1 + 140, 120, ey1 + 10);
     g += thz.g;
     const tvz = tieredDims(mine, a => [a.b.min[1], a.b.max[1]], 'v', ex1 + 170, 150, ex1 + 10);
